@@ -9,9 +9,9 @@ import { colors, radius, space, type } from '../../theme';
 import { useKyc } from '../../lib/kyc';
 
 const DOCS: { id: KycDocType; title: string; sub: string }[] = [
-  { id: 'PASSPORT', title: 'Passeport', sub: 'Toutes nationalités' },
+  { id: 'PASSPORT', title: 'Passeport', sub: 'Page photo uniquement' },
   { id: 'ID_CARD', title: "Carte d'identité", sub: 'Recto et verso' },
-  { id: 'RESIDENCE_PERMIT', title: 'Titre de séjour', sub: 'En cours de validité' },
+  { id: 'RESIDENCE_PERMIT', title: 'Titre de séjour', sub: 'Recto et verso' },
 ];
 
 /** 24 — Choix du document (Étape 2 sur 3) */

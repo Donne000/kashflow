@@ -1,15 +1,19 @@
+import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
 import { Platform } from 'react-native';
 
+/** Largeur maximale : assez pour lire une pièce d'identité, assez léger pour l'envoi (~300–600 Ko). */
+const MAX_WIDTH = 1600;
+
 /**
- * Photo (appareil photo, ou galerie en secours) renvoyée en data URL base64,
- * compressée pour rester sous ~1 Mo par image.
+ * Photo (appareil photo, ou galerie) renvoyée en data URL JPEG base64.
+ * L'image est redimensionnée et recompressée : une photo brute de téléphone (5 à 12 Mo)
+ * dépasserait la limite du serveur, et les formats HEIC ne seraient pas acceptés.
  */
 export async function captureImage(opts: { source: 'camera' | 'library'; front?: boolean }): Promise<string | null> {
   const options: ImagePicker.ImagePickerOptions = {
     mediaTypes: ['images'],
-    quality: 0.5,
-    base64: true,
+    quality: 1,
     allowsEditing: false,
     cameraType: opts.front ? ImagePicker.CameraType.front : ImagePicker.CameraType.back,
   };
@@ -19,11 +23,24 @@ export async function captureImage(opts: { source: 'camera' | 'library'; front?:
     if (!perm.granted) throw new Error("Autorisez l'accès à l'appareil photo dans les réglages du téléphone.");
     result = await ImagePicker.launchCameraAsync(options);
   } else {
+    if (Platform.OS !== 'web') {
+      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!perm.granted) throw new Error("Autorisez l'accès aux photos dans les réglages du téléphone.");
+    }
     result = await ImagePicker.launchImageLibraryAsync(options);
   }
   if (result.canceled || !result.assets?.[0]) return null;
-  const a = result.assets[0];
-  if (a.base64) return `data:${a.mimeType ?? 'image/jpeg'};base64,${a.base64}`;
-  if (a.uri.startsWith('data:image/')) return a.uri; // web
-  return null;
+  const asset = result.assets[0];
+
+  try {
+    const ctx = ImageManipulator.manipulate(asset.uri);
+    if (asset.width && asset.width > MAX_WIDTH) ctx.resize({ width: MAX_WIDTH });
+    const ref = await ctx.renderAsync();
+    const out = await ref.saveAsync({ compress: 0.7, format: SaveFormat.JPEG, base64: true });
+    if (out.base64) return `data:image/jpeg;base64,${out.base64}`;
+  } catch {
+    // On tente la suite si la retouche échoue (ex. navigateur ancien).
+  }
+  if (asset.uri.startsWith('data:image/')) return asset.uri;
+  throw new Error("Impossible de lire cette photo. Réessayez ou choisissez-en une autre.");
 }

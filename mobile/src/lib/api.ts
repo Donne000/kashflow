@@ -224,7 +224,7 @@ export type KycPayload = {
   birthDate: string; // AAAA-MM-JJ
   nationality: string;
   address: string;
-  postalCode: string;
+  postalCode?: string;
   city: string;
   docType: KycDocType;
   frontImage: string;

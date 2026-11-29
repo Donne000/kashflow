@@ -229,7 +229,7 @@ function KycModal({ id, onClose, onDone }: { id: string; onClose: () => void; on
             <dd>{k.nationality}</dd>
             <dt>Adresse</dt>
             <dd>
-              {k.address}, {k.postalCode} {k.city}
+              {k.address}, {[k.postalCode, k.city].filter(Boolean).join(' ')}
             </dd>
             <dt>Document</dt>
             <dd>{DOC[k.docType]}</dd>

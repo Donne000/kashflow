@@ -26,7 +26,7 @@ export class KycDto {
   @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'Date de naissance au format AAAA-MM-JJ' }) birthDate: string;
   @Transform(trim) @IsString() @IsNotEmpty() @MaxLength(60) nationality: string;
   @Transform(trim) @IsString() @IsNotEmpty() @MaxLength(160) address: string;
-  @Transform(trim) @IsString() @IsNotEmpty() @MaxLength(12) postalCode: string;
+  @IsOptional() @Transform(trim) @IsString() @MaxLength(12) postalCode?: string;
   @Transform(trim) @IsString() @IsNotEmpty() @MaxLength(80) city: string;
   @IsIn(['PASSPORT', 'ID_CARD', 'RESIDENCE_PERMIT']) docType: 'PASSPORT' | 'ID_CARD' | 'RESIDENCE_PERMIT';
   @Matches(IMAGE_RE, { message: 'Photo du document invalide' }) @MaxLength(MAX_IMAGE_CHARS) frontImage: string;
@@ -72,7 +72,7 @@ export class KycController {
     if (dto.docType !== 'PASSPORT' && !dto.backImage) throw new BadRequestException('Le verso du document est requis');
 
     await this.db.transaction(async (tx) => {
-      await tx.insert(kycSubmissions).values({ userId: u.sub, ...dto, backImage: dto.backImage ?? null });
+      await tx.insert(kycSubmissions).values({ userId: u.sub, ...dto, postalCode: dto.postalCode ?? '', backImage: dto.backImage ?? null });
       await tx.update(users).set({ kycStatus: 'PENDING' }).where(eq(users.id, u.sub));
     });
     return { status: 'PENDING' };

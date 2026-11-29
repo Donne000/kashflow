@@ -30,6 +30,10 @@ export default function KycSelfie() {
 
   const submit = async () => {
     setError(null);
+    if (!draft.frontImage || (draft.docType !== 'PASSPORT' && !draft.backImage)) {
+      setError("Il manque la photo du recto ou du verso de votre pièce. Revenez à l'étape précédente.");
+      return;
+    }
     setSending(true);
     try {
       await KycApi.submit({
@@ -38,7 +42,7 @@ export default function KycSelfie() {
         birthDate: toIsoDate(draft.birthDate)!,
         nationality: draft.nationality.trim(),
         address: draft.address.trim(),
-        postalCode: draft.postalCode.trim(),
+        postalCode: draft.postalCode.trim() || undefined,
         city: draft.city.trim(),
         docType: draft.docType,
         frontImage: draft.frontImage!,

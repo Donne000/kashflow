@@ -15,7 +15,6 @@ export default function KycInfo() {
     dateOk &&
     draft.nationality.trim() &&
     draft.address.trim() &&
-    draft.postalCode.trim() &&
     draft.city.trim();
 
   const formatDate = (v: string) => {
@@ -43,7 +42,7 @@ export default function KycInfo() {
       </View>
       <Field label="Adresse" value={draft.address} onChangeText={(v) => set({ address: v })} autoComplete="street-address" />
       <View style={{ flexDirection: 'row', gap: space.md }}>
-        <Field label="Code postal" value={draft.postalCode} onChangeText={(v) => set({ postalCode: v })} keyboardType="number-pad" containerStyle={{ flex: 1 }} />
+        <Field label="Code postal (facultatif)" value={draft.postalCode} onChangeText={(v) => set({ postalCode: v })} keyboardType="number-pad" containerStyle={{ flex: 1 }} />
         <Field label="Ville" value={draft.city} onChangeText={(v) => set({ city: v })} containerStyle={{ flex: 1.4 }} />
       </View>
     </Screen>
