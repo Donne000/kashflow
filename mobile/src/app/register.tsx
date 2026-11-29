@@ -123,7 +123,7 @@ export default function Register() {
         keyboardType="phone-pad"
         autoComplete="tel"
         textContentType="telephoneNumber"
-        placeholder="6 12 34 56 21"
+        placeholder={country.code === 'BJ' ? '01 46 97 25 65' : country.code === 'FR' ? '6 12 34 56 21' : 'Votre numéro'}
         left={
           <Text style={type.body}>
             {country.flag} {country.dial}
@@ -193,7 +193,13 @@ export default function Register() {
             data={RESIDENCE_COUNTRIES}
             keyExtractor={(c) => c.code}
             contentContainerStyle={{ gap: space.sm, paddingTop: space.lg }}
-            renderItem={({ item }) => (
+            renderItem={({ item, index }) => (
+              <View style={{ gap: space.sm }}>
+                {index === 0 || RESIDENCE_COUNTRIES[index - 1].region !== item.region ? (
+                  <Text style={[type.caption, { color: colors.muted, marginTop: index ? space.md : 0 }]}>
+                    {item.region.toUpperCase()}
+                  </Text>
+                ) : null}
               <Pressable
                 style={[styles.select, item.code === country.code && { borderColor: colors.primary }]}
                 onPress={() => {
@@ -206,6 +212,7 @@ export default function Register() {
                 </Text>
                 <Text style={[type.bodySmall, { color: colors.muted }]}>{item.dial}</Text>
               </Pressable>
+              </View>
             )}
           />
         </SafeAreaView>
