@@ -15,7 +15,7 @@ kashflow/
 | Étape | Contenu | État |
 |---|---|---|
 | 1 | Design system, onboarding, inscription, vérification SMS (OTP), connexion, mot de passe oublié, code PIN, accueil, profil | ✅ |
-| 2 | Bénéficiaires, devis, transfert, paiement (mode test + module iKeePay), wallet, historique, suivi, reçu | ✅ (iKeePay à activer) |
+| 2 | Bénéficiaires, devis, transfert, paiement SasPay (Mobile Money, carte, versements automatiques), wallet, historique, suivi, reçu | ✅ (clés SasPay à poser) |
 | 3 | Vérification d'identité (KYC), notifications, statistiques, support, paramètres, dashboard admin | ⏳ |
 | 4 | APK Android, mise en production, documentation | ⏳ |
 
@@ -112,12 +112,26 @@ Le design system (`src/theme.ts`) reprend la page « 04 — Design System » : c
 
 `PAYMENT_PROVIDER` choisit le prestataire :
 
-- `sandbox` (par défaut) : **mode test**, aucun argent réel. Le paiement ouvre une page « Simuler un paiement réussi / un refus ». Le versement au bénéficiaire réussit automatiquement (un numéro finissant par `0000` simule un échec, remboursé sur le wallet).
-- `ikeepay` : encaissement réel via iKeePay. Variables : `IKEEPAY_API_KEY`, `IKEEPAY_WEBHOOK_SECRET`, `IKEEPAY_BASE_URL`, `IKEEPAY_SIGNATURE_HEADER`. Le module (`api/src/payments/ikeepay.provider.ts`) est construit sur l'exemple public d'iKeePay ; les noms de champs et la signature des webhooks sont à confirmer avec la documentation fournie lors de l'activation de l'accès API.
+- `sandbox` (par défaut) : **mode test intégré**, aucun argent réel. Le paiement ouvre une page « Simuler un paiement réussi / un refus ». Le versement réussit automatiquement (un numéro finissant par `0000` simule un échec, remboursé sur le wallet).
+- `saspay` : **SasPay** ([docs.saspay.me](https://docs.saspay.me)), prestataire principal.
+  - Mobile Money : `POST /payments/softpay/` (push sur le téléphone ; redirection pour Wave / Orange Money).
+  - Carte : page de paiement hébergée `POST /checkout-sessions/`.
+  - Versement au bénéficiaire **automatique** : `POST /payouts/initialize/` (frais à la charge de KASHFLOW, le bénéficiaire reçoit le montant annoncé).
+  - Webhooks signés (`X-Webhook-Signature` = HMAC-SHA256 de `timestamp.corps`, 5 min de tolérance) + vérification de statut en secours si un webhook se perd.
+  - Montants encaissés en F CFA ; clé d'idempotence = identifiant du paiement KASHFLOW.
+- `ikeepay` : module de réserve (accès API iKeePay non activé).
 
-iKeePay ne propose pas d'API de versement vers Mobile Money : avec `ikeepay`, un transfert payé reste au statut `PAID` (« à verser ») et doit être versé manuellement, puis marqué livré (dashboard admin, étape 3).
+### Mettre SasPay en service
 
-`PUBLIC_API_URL` doit contenir l'URL publique de l'API (ex. `https://kashflow-api.onrender.com/v1`) pour les liens de paiement et les webhooks.
+1. Dans SasPay, créer une application **KASHFLOW** (séparée de DDSTORE), passer en **mode Sandbox** et générer une clé `sk_test_…` de portée « Encaissement et décaissement ».
+2. Sur Render, renseigner `PAYMENT_PROVIDER=saspay`, `SASPAY_SECRET_KEY`, `PUBLIC_API_URL`.
+3. Dans SasPay → **Webhooks**, créer l'URL `https://<api>/v1/webhooks/saspay`, puis copier le secret affiché (une seule fois) dans `SASPAY_WEBHOOK_SECRET`.
+4. Dans SasPay → **Développeur → IP Whitelist**, ajouter les IP sortantes du service Render (onglet *Connect → Outbound* du service) : obligatoire pour les versements.
+5. Tester, puis remplacer la clé par une `sk_live_…`.
+
+Variables optionnelles : `SASPAY_NETWORK_MAP` (JSON, ex. `{"TMONEY_TG":"tmoney_tg"}`) si un code réseau diffère de `opérateur_pays` ; `SASPAY_PAYOUTS_ENABLED=false` pour verser à la main.
+
+Limite connue : Orange Money Côte d'Ivoire exige un code OTP composé avant le paiement, non géré dans l'app pour l'instant.
 
 ## Prestataire de paiement (détails)
 

@@ -82,7 +82,10 @@ export class TransfersController {
 
   @Get(':id')
   async get(@CurrentUser() u: AuthUser, @Param('id') id: string) {
-    const t = await this.owned(u.sub, id);
+    let t = await this.owned(u.sub, id);
+    if (['AWAITING_PAYMENT', 'PAYOUT_PENDING'].includes(t.status) && (await this.paymentsService.reconcileTransfer(t.id))) {
+      t = await this.owned(u.sub, id);
+    }
     const pays = await this.db
       .select()
       .from(payments)

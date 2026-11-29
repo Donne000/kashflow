@@ -13,6 +13,7 @@ import { eurCentsToXof } from '../rates/rates.module';
 import { IkeepayProvider } from './ikeepay.provider';
 import { CollectionMethod, PaymentProvider } from './provider';
 import { SandboxProvider } from './sandbox.provider';
+import { SaspayProvider } from './saspay.provider';
 
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 
@@ -42,7 +43,8 @@ export class PaymentsService {
 
   constructor(@InjectDb() private readonly db: Db) {
     const name = process.env.PAYMENT_PROVIDER || 'sandbox';
-    if (name === 'ikeepay') this.provider = new IkeepayProvider(this.publicApiUrl);
+    if (name === 'saspay') this.provider = new SaspayProvider(`${this.publicApiUrl}/payment-return`);
+    else if (name === 'ikeepay') this.provider = new IkeepayProvider(this.publicApiUrl);
     else if (name === 'sandbox') {
       this.provider = new SandboxProvider(this.publicApiUrl, (id, ok) =>
         this.settlePayout(id, ok, ok ? undefined : 'Numéro du bénéficiaire injoignable'),
@@ -74,9 +76,10 @@ export class PaymentsService {
     if (input.method === 'MOBILE_MONEY' && (!input.phone || !input.operator)) {
       throw new BadRequestException('Numéro et opérateur Mobile Money requis');
     }
-    // Carte : payé en euros. Mobile Money : payé en francs CFA.
-    const currency = input.method === 'CARD' ? 'EUR' : 'XOF';
-    const amount = input.method === 'CARD' ? input.amountCents : eurCentsToXof(input.amountCents);
+    // Mobile Money : toujours en francs CFA. Carte : en euros, sauf chez SasPay qui encaisse en monnaie locale.
+    const inEur = input.method === 'CARD' && this.provider.name !== 'saspay';
+    const currency = inEur ? 'EUR' : 'XOF';
+    const amount = inEur ? input.amountCents : eurCentsToXof(input.amountCents);
 
     const [payment] = await this.db
       .insert(payments)
@@ -128,9 +131,41 @@ export class PaymentsService {
   }
 
   async getPaymentForUser(id: string, userId: string) {
-    const p = await this.getPayment(id);
+    let p = await this.getPayment(id);
     if (p.userId !== userId) throw new NotFoundException('Paiement introuvable');
+    if (await this.reconcile(p)) p = await this.getPayment(id);
     return publicPayment(p);
+  }
+
+  /**
+   * Filet de sécurité : si un paiement est en attente depuis plus de 15 s, on demande son état réel
+   * au prestataire (un webhook peut se perdre). Au plus une vérification toutes les 15 s par paiement.
+   * Renvoie true si l'état a changé.
+   */
+  async reconcile(p: Payment): Promise<boolean> {
+    if (p.status !== 'PENDING' || !p.providerRef || !this.provider.fetchStatus) return false;
+    if (Date.now() - p.updatedAt.getTime() < 15_000) return false;
+    await this.db.update(payments).set({ updatedAt: new Date() }).where(eq(payments.id, p.id));
+    try {
+      const r = await this.provider.fetchStatus({ kind: p.kind, method: p.method, providerRef: p.providerRef });
+      if (r.status === 'PENDING') return false;
+      if (p.kind === 'PAYOUT') await this.settlePayout(p.id, r.status === 'SUCCEEDED', r.reason);
+      else await this.settleCollection(p.id, r.status === 'SUCCEEDED', r.reason);
+      return true;
+    } catch (e: any) {
+      this.logger.warn(`Vérification ${p.id} impossible : ${e?.message}`);
+      return false;
+    }
+  }
+
+  async reconcileTransfer(transferId: string) {
+    const pending = await this.db
+      .select()
+      .from(payments)
+      .where(and(eq(payments.transferId, transferId), eq(payments.status, 'PENDING')));
+    let changed = false;
+    for (const p of pending) changed = (await this.reconcile(p)) || changed;
+    return changed;
   }
 
   /** Résultat d'un encaissement (webhook, page sandbox ou réponse immédiate). Idempotent. */
@@ -261,6 +296,24 @@ export class PaymentsService {
         .select()
         .from(payments)
         .where(and(eq(payments.provider, providerName), eq(payments.providerRef, event.providerRef)));
+    }
+    if (!p && event.providerRef && this.provider.fetchStatus) {
+      // Paiement par page hébergée : le webhook porte l'id de la transaction, pas celui de la session.
+      const candidates = await this.db
+        .select()
+        .from(payments)
+        .where(and(eq(payments.provider, providerName), eq(payments.status, 'PENDING'), eq(payments.method, 'CARD')))
+        .limit(50);
+      for (const c of candidates) {
+        if (!c.providerRef) continue;
+        const r = await this.provider
+          .fetchStatus({ kind: c.kind, method: c.method, providerRef: c.providerRef })
+          .catch(() => null);
+        if (r?.transactionId === event.providerRef) {
+          p = c;
+          break;
+        }
+      }
     }
     if (!p) {
       this.logger.warn(`Webhook ${providerName} : paiement inconnu ${event.paymentId ?? event.providerRef}`);

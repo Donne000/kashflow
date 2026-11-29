@@ -35,8 +35,8 @@ services:
       # URL publique de l'API, à renseigner après le premier déploiement
       - key: PUBLIC_API_URL
         sync: false
-      # À renseigner toi-même dans le tableau de bord Render (étape 2) :
-      - key: IKEEPAY_API_KEY
+      # À renseigner toi-même dans le tableau de bord Render :
+      - key: SASPAY_SECRET_KEY
         sync: false
-      - key: IKEEPAY_WEBHOOK_SECRET
+      - key: SASPAY_WEBHOOK_SECRET
         sync: false
