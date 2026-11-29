@@ -28,6 +28,13 @@ services:
         generateValue: true
       - key: SMS_PROVIDER
         value: console
+      - key: PAYMENT_PROVIDER
+        value: sandbox
+      - key: REQUIRE_KYC
+        value: "false"
+      # URL publique de l'API, à renseigner après le premier déploiement
+      - key: PUBLIC_API_URL
+        sync: false
       # À renseigner toi-même dans le tableau de bord Render (étape 2) :
       - key: IKEEPAY_API_KEY
         sync: false

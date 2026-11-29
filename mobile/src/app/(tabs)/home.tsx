@@ -1,11 +1,14 @@
 import { Ionicons } from '@expo/vector-icons';
-import { router } from 'expo-router';
-import React, { useEffect, useState } from 'react';
+import { router, useFocusEffect } from 'expo-router';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { SectionTitle, TransferRow } from '../../components/kit';
 import { Avatar } from '../../components/ui';
-import { RatesApi } from '../../lib/api';
+import { Beneficiary, MoneyApi, RatesApi, Transfer } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
+import { avatarColor, FLAGS, initials } from '../../lib/format';
+import { useSend } from '../../lib/send';
 import { colors, fonts, radius, space, type } from '../../theme';
 
 const nf = (n: number, d = 3) =>
@@ -14,11 +17,14 @@ const nf = (n: number, d = 3) =>
 /** 04 — Accueil */
 export default function Home() {
   const { user, reloadUser } = useAuth();
+  const send = useSend();
   const [rate, setRate] = useState(655.957);
   const [fee, setFee] = useState(1.99);
+  const [recent, setRecent] = useState<Transfer[]>([]);
+  const [benefs, setBenefs] = useState<Beneficiary[]>([]);
   const [refreshing, setRefreshing] = useState(false);
 
-  const load = async () => {
+  const loadRate = useCallback(async () => {
     try {
       const q = await RatesApi.quote(100, 'XOF');
       setRate(q.rate);
@@ -26,19 +32,42 @@ export default function Home() {
     } catch {
       // On garde le taux officiel affiché par défaut.
     }
-  };
-  useEffect(() => {
-    load();
   }, []);
+
+  const loadActivity = useCallback(async () => {
+    await Promise.all([
+      MoneyApi.transfers(undefined, 3).then(setRecent).catch(() => undefined),
+      MoneyApi.beneficiaries().then(setBenefs).catch(() => undefined),
+    ]);
+  }, []);
+
+  useEffect(() => {
+    loadRate();
+  }, [loadRate]);
+
+  useFocusEffect(
+    useCallback(() => {
+      loadActivity();
+    }, [loadActivity]),
+  );
 
   const onRefresh = async () => {
     setRefreshing(true);
-    await Promise.all([load(), reloadUser().catch(() => undefined)]);
+    await Promise.all([loadRate(), loadActivity(), reloadUser().catch(() => undefined)]);
     setRefreshing(false);
   };
 
+  const sendTo = async (b: Beneficiary) => {
+    try {
+      const cs = await MoneyApi.corridors();
+      send.set({ corridor: cs.find((c) => c.country === b.country) ?? null, beneficiary: b, transfer: null });
+      router.push('/send/amount');
+    } catch {
+      router.push('/(tabs)/send');
+    }
+  };
+
   if (!user) return null;
-  const initials = (user.firstName[0] + user.lastName[0]).toUpperCase();
   const kycDone = user.kycStatus === 'VERIFIED';
 
   return (
@@ -50,7 +79,7 @@ export default function Home() {
       >
         {/* En-tête */}
         <View style={styles.row}>
-          <Avatar initials={initials} color={colors.primary} size={44} />
+          <Avatar initials={initials(user.firstName, user.lastName)} color={colors.primary} size={44} />
           <View style={{ flex: 1, marginLeft: space.md }}>
             <Text style={[type.bodySmall, { color: colors.muted }]}>Bonjour,</Text>
             <Text style={[type.h3, { color: colors.text }]}>{user.firstName}</Text>
@@ -67,15 +96,13 @@ export default function Home() {
           </Pressable>
         </View>
 
-        {/* Vérification d'identité requise */}
+        {/* Vérification d'identité */}
         {!kycDone ? (
           <View style={styles.kyc}>
             <Ionicons name="shield-checkmark-outline" size={22} color={colors.warning} />
             <View style={{ flex: 1 }}>
               <Text style={[type.label, { color: colors.text }]}>Vérifiez votre identité</Text>
-              <Text style={[type.bodySmall, { color: colors.muted }]}>
-                Obligatoire avant votre premier envoi · 3 min
-              </Text>
+              <Text style={[type.bodySmall, { color: colors.muted }]}>Obligatoire pour les envois · 3 min</Text>
             </View>
             <Ionicons name="chevron-forward" size={18} color={colors.muted} />
           </View>
@@ -84,9 +111,7 @@ export default function Home() {
         {/* Envoi rapide */}
         <View style={styles.quick}>
           <Text style={[type.bodySmall, { color: colors.onPrimaryMuted }]}>Envoi rapide</Text>
-          <View style={styles.corridor}>
-            <Text style={styles.corridorText}>🇫🇷  France → Bénin  🇧🇯</Text>
-          </View>
+          <Text style={styles.corridorText}>🇫🇷  France → Bénin  🇧🇯</Text>
           <Text style={styles.rate}>1 € = {nf(rate)} F CFA</Text>
           <Text style={[type.bodySmall, { color: colors.onPrimaryMuted }]}>
             Taux officiel · frais dès {nf(fee, 2)} €
@@ -100,9 +125,9 @@ export default function Home() {
         <View style={styles.actions}>
           {[
             { icon: 'arrow-up-outline', label: 'Envoyer', to: '/(tabs)/send' },
-            { icon: 'arrow-down-outline', label: 'Recevoir', to: '/(tabs)/wallet' },
-            { icon: 'people-outline', label: 'Contacts', to: '/(tabs)/send' },
-            { icon: 'list-outline', label: 'Activité', to: '/(tabs)/wallet' },
+            { icon: 'arrow-down-outline', label: 'Recharger', to: '/wallet-topup' },
+            { icon: 'people-outline', label: 'Contacts', to: '/beneficiaries' },
+            { icon: 'list-outline', label: 'Activité', to: '/transactions' },
           ].map((a) => (
             <Pressable key={a.label} style={styles.action} onPress={() => router.push(a.to as any)}>
               <View style={styles.actionIcon}>
@@ -115,28 +140,49 @@ export default function Home() {
 
         {/* Bénéficiaires récents */}
         <View style={{ gap: space.md }}>
-          <View style={styles.sectionHead}>
-            <Text style={[type.h3, { color: colors.text }]}>Bénéficiaires récents</Text>
-          </View>
-          <View style={{ flexDirection: 'row', gap: space.lg }}>
+          <SectionTitle action={benefs.length ? 'Tout voir' : undefined} onAction={() => router.push('/beneficiaries')}>
+            Bénéficiaires récents
+          </SectionTitle>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.lg }}>
+            {benefs.slice(0, 6).map((b) => (
+              <Pressable key={b.id} style={{ alignItems: 'center', gap: 4, width: 60 }} onPress={() => sendTo(b)}>
+                <Avatar initials={initials(b.firstName, b.lastName)} color={avatarColor(b.firstName + b.lastName)} size={52} />
+                <Text style={[type.caption, { color: colors.text, fontSize: 12 }]} numberOfLines={1}>
+                  {b.firstName}
+                </Text>
+                <Text style={{ fontSize: 11 }}>{FLAGS[b.country]}</Text>
+              </Pressable>
+            ))}
             <Pressable style={{ alignItems: 'center', gap: 6 }} onPress={() => router.push('/(tabs)/send')}>
               <View style={styles.addBenef}>
                 <Ionicons name="add" size={24} color={colors.primary} />
               </View>
               <Text style={[type.caption, { color: colors.text, fontSize: 12 }]}>Ajouter</Text>
             </Pressable>
-          </View>
+          </ScrollView>
         </View>
 
         {/* Transactions récentes */}
-        <View style={{ gap: space.md }}>
-          <Text style={[type.h3, { color: colors.text }]}>Transactions récentes</Text>
-          <View style={styles.empty}>
-            <Ionicons name="swap-horizontal-outline" size={26} color={colors.muted} />
-            <Text style={[type.bodySmall, { color: colors.muted, textAlign: 'center' }]}>
-              Aucune transaction pour l'instant.{'\n'}Votre premier envoi apparaîtra ici.
-            </Text>
-          </View>
+        <View style={{ gap: space.xs }}>
+          <SectionTitle action={recent.length ? 'Tout voir' : undefined} onAction={() => router.push('/transactions')}>
+            Transactions récentes
+          </SectionTitle>
+          {recent.length === 0 ? (
+            <View style={[styles.empty, { marginTop: space.sm }]}>
+              <Ionicons name="swap-horizontal-outline" size={26} color={colors.muted} />
+              <Text style={[type.bodySmall, { color: colors.muted, textAlign: 'center' }]}>
+                Aucune transaction pour l'instant.{'\n'}Votre premier envoi apparaîtra ici.
+              </Text>
+            </View>
+          ) : (
+            recent.map((t) => (
+              <TransferRow
+                key={t.id}
+                t={t}
+                onPress={() => router.push({ pathname: '/transfer/[id]', params: { id: t.id } })}
+              />
+            ))
+          )}
         </View>
       </ScrollView>
     </SafeAreaView>
@@ -164,7 +210,6 @@ const styles = StyleSheet.create({
     backgroundColor: colors.warningSoft,
   },
   quick: { backgroundColor: colors.primary, borderRadius: radius.xxl, padding: space.xl, gap: space.sm },
-  corridor: { flexDirection: 'row', alignItems: 'center' },
   corridorText: { fontFamily: fonts.semibold, fontSize: 15, color: '#FFFFFF' },
   rate: { fontFamily: fonts.bold, fontSize: 26, color: '#FFFFFF', marginTop: space.xs },
   sendBtn: {
@@ -194,7 +239,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  sectionHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   addBenef: {
     width: 52,
     height: 52,

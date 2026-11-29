@@ -12,6 +12,7 @@ import { StatusBar } from 'expo-status-bar';
 import React, { useEffect } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AuthProvider } from '../lib/auth';
+import { SendProvider } from '../lib/send';
 import { colors } from '../theme';
 
 SplashScreen.preventAutoHideAsync().catch(() => undefined);
@@ -34,6 +35,7 @@ export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <AuthProvider>
+        <SendProvider>
         <StatusBar style="dark" />
         <Stack
           screenOptions={{
@@ -46,6 +48,7 @@ export default function RootLayout() {
           <Stack.Screen name="welcome" options={{ animation: 'fade' }} />
           <Stack.Screen name="(tabs)" options={{ animation: 'fade' }} />
         </Stack>
+        </SendProvider>
       </AuthProvider>
     </SafeAreaProvider>
   );

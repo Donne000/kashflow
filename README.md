@@ -15,7 +15,7 @@ kashflow/
 | Étape | Contenu | État |
 |---|---|---|
 | 1 | Design system, onboarding, inscription, vérification SMS (OTP), connexion, mot de passe oublié, code PIN, accueil, profil | ✅ |
-| 2 | Bénéficiaires, devis, transfert, paiement iKeePay (Mobile Money), wallet, historique, reçu | ⏳ |
+| 2 | Bénéficiaires, devis, transfert, paiement (mode test + module iKeePay), wallet, historique, suivi, reçu | ✅ (iKeePay à activer) |
 | 3 | Vérification d'identité (KYC), notifications, statistiques, support, paramètres, dashboard admin | ⏳ |
 | 4 | APK Android, mise en production, documentation | ⏳ |
 
@@ -63,6 +63,15 @@ npm test
 | GET | `/me` 🔒 | Profil de l'utilisateur connecté |
 | GET | `/corridors` | Pays de destination et modes de réception |
 | GET | `/quote?amount=100&currency=XOF` | Devis : taux, frais, montant reçu |
+| GET / POST | `/beneficiaries` 🔒 | Liste / ajout de bénéficiaires (Mobile Money, banque, espèces) |
+| DELETE | `/beneficiaries/:id` 🔒 | Suppression (logique) |
+| GET / POST | `/transfers` 🔒 | Historique (filtres) / création avec devis figé |
+| GET | `/transfers/:id` 🔒 | Détail et suivi |
+| POST | `/transfers/:id/confirm` 🔒 | PIN + paiement (carte, Mobile Money ou wallet) |
+| POST | `/transfers/:id/cancel` 🔒 | Annulation tant que non payé |
+| GET | `/wallet` 🔒 | Solde et mouvements |
+| POST | `/wallet/topup` 🔒 | Recharge |
+| POST | `/webhooks/:provider` | Notifications signées du prestataire de paiement |
 
 🔒 = en-tête `Authorization: Bearer <accessToken>`.
 
@@ -73,6 +82,11 @@ npm test
 - Jeton d'accès 15 min ; jeton de rafraîchissement 30 jours, à usage unique (rotation).
 - Limitation du nombre de requêtes par route (inscription, connexion, codes, PIN).
 - Messages identiques que le compte existe ou non (connexion, mot de passe oublié).
+- Code PIN bloqué 15 min après 5 erreurs.
+- Montants stockés en centimes (entiers), devis figé à la création du transfert (valable 30 min).
+- Wallet tenu en grand livre (le solde est la somme des écritures) ; débit sous verrou par utilisateur.
+- Chaque notification de paiement est idempotente : un webhook reçu deux fois ne crédite jamais deux fois.
+- Versement échoué → remboursement automatique sur le wallet.
 
 ### Déployer sur Render
 
@@ -94,7 +108,18 @@ Scanner le QR code avec **Expo Go** sur Android. Sur téléphone, `localhost` ne
 
 Le design system (`src/theme.ts`) reprend la page « 04 — Design System » : couleurs, typographie Inter, espacements et rayons.
 
-## Paiements (étape 2)
+## Paiements
+
+`PAYMENT_PROVIDER` choisit le prestataire :
+
+- `sandbox` (par défaut) : **mode test**, aucun argent réel. Le paiement ouvre une page « Simuler un paiement réussi / un refus ». Le versement au bénéficiaire réussit automatiquement (un numéro finissant par `0000` simule un échec, remboursé sur le wallet).
+- `ikeepay` : encaissement réel via iKeePay. Variables : `IKEEPAY_API_KEY`, `IKEEPAY_WEBHOOK_SECRET`, `IKEEPAY_BASE_URL`, `IKEEPAY_SIGNATURE_HEADER`. Le module (`api/src/payments/ikeepay.provider.ts`) est construit sur l'exemple public d'iKeePay ; les noms de champs et la signature des webhooks sont à confirmer avec la documentation fournie lors de l'activation de l'accès API.
+
+iKeePay ne propose pas d'API de versement vers Mobile Money : avec `ikeepay`, un transfert payé reste au statut `PAID` (« à verser ») et doit être versé manuellement, puis marqué livré (dashboard admin, étape 3).
+
+`PUBLIC_API_URL` doit contenir l'URL publique de l'API (ex. `https://kashflow-api.onrender.com/v1`) pour les liens de paiement et les webhooks.
+
+## Prestataire de paiement (détails)
 
 Encaissement via **iKeePay** (Mobile Money, 50+ opérateurs africains). Les clés restent côté serveur (variables d'environnement Render), jamais dans l'application. Chaque paiement est confirmé par webhook signé avant tout crédit.
 

@@ -319,7 +319,7 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     backgroundColor: colors.surface,
   },
-  input: { flex: 1, ...type.body, color: colors.text, paddingVertical: 12 },
+  input: { flex: 1, ...type.body, color: colors.text, paddingVertical: 12, ...(Platform.OS === 'web' ? ({ outlineStyle: 'none' } as object) : {}) },
   fieldAction: { ...type.label, color: colors.primary },
   errorText: { ...type.bodySmall, color: colors.error },
   banner: {

@@ -40,8 +40,8 @@ export default function CreatePin() {
         setError(e.message);
         setFirst(null);
         setPin('');
-      })
-      .finally(() => setSaving(false));
+        setSaving(false);
+      });
   }, [pin, first, saving, reloadUser]);
 
   return (

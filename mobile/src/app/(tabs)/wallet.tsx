@@ -1,7 +1,121 @@
-import React from 'react';
-import { ComingSoon } from '../../components/ComingSoon';
+import { Ionicons } from '@expo/vector-icons';
+import { router, useFocusEffect } from 'expo-router';
+import React, { useCallback, useState } from 'react';
+import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { ErrorBanner } from '../../components/ui';
+import { MoneyApi, WalletEntry } from '../../lib/api';
+import { dayLabel, eur } from '../../lib/format';
+import { colors, fonts, radius, space, type } from '../../theme';
 
-/** Wallet, recharge et historique — livrés à l'étape 2. */
+const ENTRY = {
+  TOPUP: { label: 'Recharge', icon: 'arrow-down' as const, color: colors.success },
+  REFUND: { label: 'Remboursement', icon: 'refresh' as const, color: colors.success },
+  TRANSFER_DEBIT: { label: 'Envoi payé avec le wallet', icon: 'arrow-up' as const, color: colors.text },
+};
+
+/** 42 — Wallet */
 export default function Wallet() {
-  return <ComingSoon title="Wallet" icon="wallet-outline" />;
+  const [balance, setBalance] = useState<number | null>(null);
+  const [entries, setEntries] = useState<WalletEntry[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const load = useCallback(
+    () =>
+      MoneyApi.wallet()
+        .then((w) => {
+          setBalance(w.balance);
+          setEntries(w.entries);
+          setError(null);
+        })
+        .catch((e) => setError(e.message)),
+    [],
+  );
+  useFocusEffect(
+    useCallback(() => {
+      load();
+    }, [load]),
+  );
+
+  return (
+    <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }} edges={['top']}>
+      <ScrollView
+        contentContainerStyle={{ padding: space.xl, gap: space.xl }}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={async () => {
+              setRefreshing(true);
+              await load();
+              setRefreshing(false);
+            }}
+          />
+        }
+      >
+        <Text style={[type.h1, { color: colors.text }]}>Wallet</Text>
+        <View style={styles.card}>
+          <Text style={[type.bodySmall, { color: colors.onPrimaryMuted }]}>Solde disponible</Text>
+          <Text style={styles.balance}>{balance == null ? '—' : eur(balance)}</Text>
+          <View style={{ flexDirection: 'row', gap: space.md, marginTop: space.md }}>
+            <Pressable style={[styles.btn, { backgroundColor: colors.accent }]} onPress={() => router.push('/wallet-topup')}>
+              <Ionicons name="add" size={18} color={colors.text} />
+              <Text style={[type.label, { color: colors.text }]}>Recharger</Text>
+            </Pressable>
+            <Pressable style={[styles.btn, { backgroundColor: colors.primary2 }]} onPress={() => router.push('/(tabs)/send')}>
+              <Ionicons name="arrow-up" size={18} color="#FFFFFF" />
+              <Text style={[type.label, { color: '#FFFFFF' }]}>Envoyer</Text>
+            </Pressable>
+          </View>
+        </View>
+        <ErrorBanner message={error} />
+        <Text style={[type.h3, { color: colors.text }]}>Mouvements</Text>
+        {entries.length === 0 ? (
+          <Text style={[type.body, { color: colors.muted }]}>Aucun mouvement pour l'instant.</Text>
+        ) : (
+          entries.map((e) => {
+            const m = ENTRY[e.type];
+            return (
+              <View key={e.id} style={styles.row}>
+                <View style={styles.icon}>
+                  <Ionicons name={m.icon} size={18} color={colors.primary} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={[type.label, { color: colors.text }]}>{m.label}</Text>
+                  <Text style={[type.bodySmall, { color: colors.muted }]}>{dayLabel(e.createdAt)}</Text>
+                </View>
+                <Text style={[type.h3, { color: e.amount > 0 ? colors.success : colors.text }]}>
+                  {e.amount > 0 ? '+' : '−'}
+                  {eur(Math.abs(e.amount))}
+                </Text>
+              </View>
+            );
+          })
+        )}
+      </ScrollView>
+    </SafeAreaView>
+  );
 }
+
+const styles = StyleSheet.create({
+  card: { backgroundColor: colors.primary, borderRadius: radius.xxl, padding: space.xl },
+  balance: { fontFamily: fonts.bold, fontSize: 34, color: '#FFFFFF', marginTop: space.xs },
+  btn: {
+    flex: 1,
+    flexDirection: 'row',
+    gap: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+    height: 44,
+    borderRadius: radius.md,
+  },
+  row: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+  icon: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: colors.primarySoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+});

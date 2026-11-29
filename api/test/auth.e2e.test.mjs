@@ -65,6 +65,10 @@ test('parcours complet', async () => {
   assert.equal((await call('POST', '/auth/pin/verify', { pin: '2580' }, login.body.accessToken)).status, 200);
   assert.equal((await call('POST', '/auth/pin/verify', { pin: '2581' }, login.body.accessToken)).status, 401);
 
+  for (let i = 0; i < 3; i++) await call('POST', '/auth/pin/verify', { pin: '0000' }, login.body.accessToken);
+  assert.equal((await call('POST', '/auth/pin/verify', { pin: '0000' }, login.body.accessToken)).status, 429, 'PIN bloqué au 5e échec');
+  assert.equal((await call('POST', '/auth/pin/verify', { pin: '2580' }, login.body.accessToken)).status, 429, 'même le bon PIN est refusé pendant le blocage');
+
   const r1 = await call('POST', '/auth/refresh', { refreshToken: login.body.refreshToken });
   assert.equal(r1.status, 200);
   const r2 = await call('POST', '/auth/refresh', { refreshToken: login.body.refreshToken });

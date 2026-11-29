@@ -1,0 +1,280 @@
+import {
+  BadGatewayException,
+  BadRequestException,
+  Injectable,
+  Logger,
+  NotFoundException,
+  UnauthorizedException,
+} from '@nestjs/common';
+import { and, eq, sql } from 'drizzle-orm';
+import { Db, InjectDb } from '../db/db.module';
+import { Payment, payments, transfers, users, walletEntries } from '../db/schema';
+import { eurCentsToXof } from '../rates/rates.module';
+import { IkeepayProvider } from './ikeepay.provider';
+import { CollectionMethod, PaymentProvider } from './provider';
+import { SandboxProvider } from './sandbox.provider';
+
+type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
+
+export type CollectionInput = {
+  userId: string;
+  kind: 'TRANSFER' | 'WALLET_TOPUP';
+  transferId?: string;
+  amountCents: number; // toujours exprimé en centimes d'euro
+  method: CollectionMethod;
+  phone?: string;
+  operator?: string;
+  description: string;
+};
+
+/**
+ * Cœur des mouvements d'argent :
+ *  encaissement (expéditeur → KASHFLOW), versement (KASHFLOW → bénéficiaire),
+ *  écritures du wallet. Chaque changement d'état passe par une transaction SQL
+ *  avec verrou de ligne, et chaque étape est idempotente (un webhook reçu deux fois
+ *  ne crédite jamais deux fois).
+ */
+@Injectable()
+export class PaymentsService {
+  private readonly logger = new Logger('Payments');
+  readonly provider: PaymentProvider;
+  private readonly publicApiUrl = (process.env.PUBLIC_API_URL || 'http://localhost:3000/v1').replace(/\/$/, '');
+
+  constructor(@InjectDb() private readonly db: Db) {
+    const name = process.env.PAYMENT_PROVIDER || 'sandbox';
+    if (name === 'ikeepay') this.provider = new IkeepayProvider(this.publicApiUrl);
+    else if (name === 'sandbox') {
+      this.provider = new SandboxProvider(this.publicApiUrl, (id, ok) =>
+        this.settlePayout(id, ok, ok ? undefined : 'Numéro du bénéficiaire injoignable'),
+      );
+    } else throw new Error(`PAYMENT_PROVIDER inconnu : ${name}`);
+    this.logger.log(`Prestataire de paiement : ${this.provider.name}`);
+  }
+
+  // ---------------- Wallet ----------------
+
+  async balanceCents(userId: string, tx: Db | Tx = this.db) {
+    const [row] = await tx
+      .select({ total: sql<string>`coalesce(sum(${walletEntries.amountCents}), 0)` })
+      .from(walletEntries)
+      .where(eq(walletEntries.userId, userId));
+    return Number(row.total);
+  }
+
+  /** Verrou transactionnel par utilisateur : sérialise les débits du wallet. */
+  async lockUser(tx: Tx, userId: string) {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${'wallet:' + userId}))`);
+  }
+
+  // ---------------- Encaissement ----------------
+
+  async startCollection(input: CollectionInput) {
+    const [user] = await this.db.select().from(users).where(eq(users.id, input.userId));
+    if (!user) throw new NotFoundException();
+    if (input.method === 'MOBILE_MONEY' && (!input.phone || !input.operator)) {
+      throw new BadRequestException('Numéro et opérateur Mobile Money requis');
+    }
+    // Carte : payé en euros. Mobile Money : payé en francs CFA.
+    const currency = input.method === 'CARD' ? 'EUR' : 'XOF';
+    const amount = input.method === 'CARD' ? input.amountCents : eurCentsToXof(input.amountCents);
+
+    const [payment] = await this.db
+      .insert(payments)
+      .values({
+        userId: input.userId,
+        transferId: input.transferId,
+        kind: input.kind,
+        provider: this.provider.name,
+        method: input.method,
+        amount,
+        currency,
+      })
+      .returning();
+
+    try {
+      const res = await this.provider.createCollection({
+        paymentId: payment.id,
+        amount,
+        currency,
+        method: input.method,
+        phone: input.phone,
+        operator: input.operator,
+        customer: { firstName: user.firstName, lastName: user.lastName, email: user.email, phone: user.phone },
+        description: input.description,
+      });
+      const [updated] = await this.db
+        .update(payments)
+        .set({ providerRef: res.providerRef, checkoutUrl: res.checkoutUrl ?? null, raw: res.raw ?? null })
+        .where(eq(payments.id, payment.id))
+        .returning();
+      if (res.status !== 'PENDING') {
+        await this.settleCollection(payment.id, res.status === 'SUCCEEDED');
+      }
+      return this.getPayment(updated.id);
+    } catch (e: any) {
+      await this.db
+        .update(payments)
+        .set({ status: 'FAILED', failureReason: String(e?.message ?? e) })
+        .where(eq(payments.id, payment.id));
+      this.logger.error(`Encaissement ${payment.id} refusé par ${this.provider.name} : ${e?.message}`);
+      throw new BadGatewayException('Le paiement n’a pas pu être lancé. Réessayez dans un instant.');
+    }
+  }
+
+  async getPayment(id: string) {
+    const [p] = await this.db.select().from(payments).where(eq(payments.id, id));
+    if (!p) throw new NotFoundException('Paiement introuvable');
+    return p;
+  }
+
+  async getPaymentForUser(id: string, userId: string) {
+    const p = await this.getPayment(id);
+    if (p.userId !== userId) throw new NotFoundException('Paiement introuvable');
+    return publicPayment(p);
+  }
+
+  /** Résultat d'un encaissement (webhook, page sandbox ou réponse immédiate). Idempotent. */
+  async settleCollection(paymentId: string, ok: boolean, reason?: string, raw?: unknown) {
+    let payoutTransferId: string | null = null;
+    await this.db.transaction(async (tx) => {
+      const [p] = await tx.select().from(payments).where(eq(payments.id, paymentId)).for('update');
+      if (!p) throw new NotFoundException('Paiement introuvable');
+      if (p.status !== 'PENDING' || p.kind === 'PAYOUT') return; // déjà traité
+      await tx
+        .update(payments)
+        .set({ status: ok ? 'SUCCEEDED' : 'FAILED', failureReason: ok ? null : reason ?? 'Paiement refusé', ...(raw ? { raw } : {}) })
+        .where(eq(payments.id, p.id));
+      if (!ok) return; // le transfert reste en attente : l'utilisateur peut réessayer
+
+      if (p.kind === 'WALLET_TOPUP') {
+        await tx
+          .insert(walletEntries)
+          .values({ userId: p.userId, amountCents: p.currency === 'EUR' ? p.amount : Math.floor((p.amount * 100) / 655.957), type: 'TOPUP', sourceId: p.id })
+          .onConflictDoNothing();
+        return;
+      }
+
+      const [t] = await tx.select().from(transfers).where(eq(transfers.id, p.transferId!)).for('update');
+      if (t.status === 'AWAITING_PAYMENT') {
+        await tx
+          .update(transfers)
+          .set({ status: 'PAID', paidAt: new Date(), fundingMethod: p.method as any })
+          .where(eq(transfers.id, t.id));
+        payoutTransferId = t.id;
+      } else {
+        // Paiement arrivé sur un transfert annulé ou déjà payé : on crédite le wallet pour ne rien perdre.
+        await tx
+          .insert(walletEntries)
+          .values({ userId: p.userId, amountCents: t.totalCents, type: 'REFUND', sourceId: p.id })
+          .onConflictDoNothing();
+      }
+    });
+    if (payoutTransferId) await this.startPayout(payoutTransferId);
+  }
+
+  // ---------------- Versement au bénéficiaire ----------------
+
+  async startPayout(transferId: string) {
+    const [t] = await this.db.select().from(transfers).where(eq(transfers.id, transferId));
+    if (!t || t.status !== 'PAID') return;
+    const b = t.beneficiarySnapshot as any;
+
+    if (b.method !== 'MOBILE_MONEY' || !this.provider.supportsPayouts) {
+      // Virement bancaire / retrait en espèces / prestataire sans API de versement :
+      // le transfert reste « PAID » et apparaît dans la file de traitement manuel (dashboard admin).
+      this.logger.warn(`Transfert ${t.reference} : versement manuel requis (${b.method})`);
+      return;
+    }
+
+    const [payout] = await this.db
+      .insert(payments)
+      .values({
+        userId: t.userId,
+        transferId: t.id,
+        kind: 'PAYOUT',
+        provider: this.provider.name,
+        method: 'MOBILE_MONEY',
+        amount: t.receiveAmount,
+        currency: t.receiveCurrency,
+      })
+      .returning();
+    await this.db.update(transfers).set({ status: 'PAYOUT_PENDING' }).where(eq(transfers.id, t.id));
+
+    try {
+      const res = await this.provider.createPayout({
+        paymentId: payout.id,
+        amount: t.receiveAmount,
+        currency: t.receiveCurrency,
+        phone: b.phone,
+        operator: b.operator,
+        country: b.country,
+        recipientName: `${b.firstName} ${b.lastName}`,
+      });
+      await this.db.update(payments).set({ providerRef: res.providerRef, raw: res.raw ?? null }).where(eq(payments.id, payout.id));
+      if (res.status !== 'PENDING') await this.settlePayout(payout.id, res.status === 'SUCCEEDED');
+    } catch (e: any) {
+      this.logger.error(`Versement ${t.reference} impossible : ${e?.message}`);
+      await this.settlePayout(payout.id, false, 'Versement impossible pour le moment');
+    }
+  }
+
+  /** Résultat d'un versement. En cas d'échec, l'expéditeur est remboursé sur son wallet. */
+  async settlePayout(paymentId: string, ok: boolean, reason?: string, raw?: unknown) {
+    await this.db.transaction(async (tx) => {
+      const [p] = await tx.select().from(payments).where(eq(payments.id, paymentId)).for('update');
+      if (!p || p.kind !== 'PAYOUT' || p.status !== 'PENDING') return;
+      await tx
+        .update(payments)
+        .set({ status: ok ? 'SUCCEEDED' : 'FAILED', failureReason: ok ? null : reason ?? 'Versement échoué', ...(raw ? { raw } : {}) })
+        .where(eq(payments.id, p.id));
+      const [t] = await tx.select().from(transfers).where(eq(transfers.id, p.transferId!)).for('update');
+      if (ok) {
+        await tx.update(transfers).set({ status: 'DELIVERED', deliveredAt: new Date() }).where(eq(transfers.id, t.id));
+      } else {
+        await tx
+          .update(transfers)
+          .set({ status: 'FAILED', failureReason: reason ?? 'Versement échoué' })
+          .where(eq(transfers.id, t.id));
+        await tx
+          .insert(walletEntries)
+          .values({ userId: t.userId, amountCents: t.totalCents, type: 'REFUND', sourceId: t.id })
+          .onConflictDoNothing();
+      }
+    });
+  }
+
+  // ---------------- Webhooks ----------------
+
+  async handleWebhook(providerName: string, rawBody: Buffer | undefined, headers: Record<string, any>) {
+    if (providerName !== this.provider.name || !rawBody) throw new NotFoundException();
+    let event;
+    try {
+      event = await this.provider.parseWebhook(rawBody, headers);
+    } catch (e: any) {
+      this.logger.warn(`Webhook ${providerName} rejeté : ${e?.message}`);
+      throw new UnauthorizedException('Webhook invalide');
+    }
+    let p: Payment | undefined;
+    if (event.paymentId) [p] = await this.db.select().from(payments).where(eq(payments.id, event.paymentId));
+    if (!p && event.providerRef) {
+      [p] = await this.db
+        .select()
+        .from(payments)
+        .where(and(eq(payments.provider, providerName), eq(payments.providerRef, event.providerRef)));
+    }
+    if (!p) {
+      this.logger.warn(`Webhook ${providerName} : paiement inconnu ${event.paymentId ?? event.providerRef}`);
+      return { received: true };
+    }
+    if (event.status === 'PENDING') return { received: true };
+    const ok = event.status === 'SUCCEEDED';
+    if (p.kind === 'PAYOUT') await this.settlePayout(p.id, ok, event.reason, event.raw);
+    else await this.settleCollection(p.id, ok, event.reason, event.raw);
+    return { received: true };
+  }
+}
+
+export function publicPayment(p: Payment) {
+  const { raw, provider, providerRef, ...rest } = p;
+  return rest;
+}

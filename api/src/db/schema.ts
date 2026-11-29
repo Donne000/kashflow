@@ -3,10 +3,13 @@ import {
   boolean,
   index,
   integer,
+  jsonb,
+  numeric,
   pgEnum,
   pgTable,
   text,
   timestamp,
+  uniqueIndex,
 } from 'drizzle-orm/pg-core';
 
 export const kycStatus = pgEnum('kyc_status', ['NONE', 'PENDING', 'VERIFIED', 'REJECTED']);
@@ -22,6 +25,8 @@ export const users = pgTable('users', {
   country: text('country').notNull(),
   passwordHash: text('password_hash').notNull(),
   pinHash: text('pin_hash'),
+  pinFailedAttempts: integer('pin_failed_attempts').notNull().default(0),
+  pinLockedUntil: timestamp('pin_locked_until', { withTimezone: true }),
   phoneVerified: boolean('phone_verified').notNull().default(false),
   kycStatus: kycStatus('kyc_status').notNull().default('NONE'),
   isAdmin: boolean('is_admin').notNull().default(false),
@@ -60,5 +65,131 @@ export const refreshTokens = pgTable('refresh_tokens', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
+// ---------- Étape 2 : bénéficiaires, transferts, paiements, wallet ----------
+
+export const payoutMethod = pgEnum('payout_method', ['MOBILE_MONEY', 'BANK', 'CASH']);
+export const transferStatus = pgEnum('transfer_status', [
+  'AWAITING_PAYMENT', // créé, en attente du paiement de l'expéditeur
+  'PAID', // paiement reçu, versement à lancer
+  'PAYOUT_PENDING', // versement au bénéficiaire en cours
+  'DELIVERED', // reçu par le bénéficiaire
+  'FAILED',
+  'CANCELLED',
+]);
+export const fundingMethod = pgEnum('funding_method', ['MOBILE_MONEY', 'CARD', 'WALLET']);
+export const paymentKind = pgEnum('payment_kind', ['TRANSFER', 'WALLET_TOPUP', 'PAYOUT']);
+export const paymentStatus = pgEnum('payment_status', ['PENDING', 'SUCCEEDED', 'FAILED']);
+export const walletEntryType = pgEnum('wallet_entry_type', ['TOPUP', 'TRANSFER_DEBIT', 'REFUND']);
+
+export const beneficiaries = pgTable(
+  'beneficiaries',
+  {
+    id: text('id').primaryKey().$defaultFn(createId),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    firstName: text('first_name').notNull(),
+    lastName: text('last_name').notNull(),
+    country: text('country').notNull(),
+    method: payoutMethod('method').notNull(),
+    operator: text('operator'), // MTN, MOOV, CELTIIS, ORANGE, WAVE…
+    phone: text('phone'), // E.164 (Mobile Money / retrait)
+    bankName: text('bank_name'),
+    accountNumber: text('account_number'),
+    favorite: boolean('favorite').notNull().default(false),
+    deletedAt: timestamp('deleted_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({ byUser: index('beneficiaries_user_idx').on(t.userId) }),
+);
+
+export const transfers = pgTable(
+  'transfers',
+  {
+    id: text('id').primaryKey().$defaultFn(createId),
+    reference: text('reference').notNull().unique(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id),
+    beneficiaryId: text('beneficiary_id')
+      .notNull()
+      .references(() => beneficiaries.id),
+    /** Copie du bénéficiaire au moment de l'envoi (le reçu ne doit pas changer). */
+    beneficiarySnapshot: jsonb('beneficiary_snapshot').notNull(),
+    sendCents: integer('send_cents').notNull(),
+    feeCents: integer('fee_cents').notNull(),
+    totalCents: integer('total_cents').notNull(),
+    sendCurrency: text('send_currency').notNull().default('EUR'),
+    rate: numeric('rate', { precision: 14, scale: 6 }).notNull(),
+    receiveAmount: integer('receive_amount').notNull(),
+    receiveCurrency: text('receive_currency').notNull(),
+    fundingMethod: fundingMethod('funding_method'),
+    status: transferStatus('status').notNull().default('AWAITING_PAYMENT'),
+    failureReason: text('failure_reason'),
+    paidAt: timestamp('paid_at', { withTimezone: true }),
+    deliveredAt: timestamp('delivered_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true })
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (t) => ({ byUser: index('transfers_user_idx').on(t.userId, t.createdAt) }),
+);
+
+export const payments = pgTable(
+  'payments',
+  {
+    id: text('id').primaryKey().$defaultFn(createId),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id),
+    transferId: text('transfer_id').references(() => transfers.id),
+    kind: paymentKind('kind').notNull(),
+    provider: text('provider').notNull(),
+    providerRef: text('provider_ref'),
+    method: text('method').notNull(),
+    amount: integer('amount').notNull(), // centimes pour EUR, unités pour XOF
+    currency: text('currency').notNull(),
+    status: paymentStatus('status').notNull().default('PENDING'),
+    checkoutUrl: text('checkout_url'),
+    failureReason: text('failure_reason'),
+    raw: jsonb('raw'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true })
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (t) => ({
+    byProviderRef: index('payments_provider_ref_idx').on(t.provider, t.providerRef),
+    byTransfer: index('payments_transfer_idx').on(t.transferId),
+  }),
+);
+
+/** Grand livre du wallet : le solde est la somme des écritures (jamais une colonne modifiable). */
+export const walletEntries = pgTable(
+  'wallet_entries',
+  {
+    id: text('id').primaryKey().$defaultFn(createId),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id),
+    amountCents: integer('amount_cents').notNull(), // + crédit, − débit
+    currency: text('currency').notNull().default('EUR'),
+    type: walletEntryType('type').notNull(),
+    /** Paiement ou transfert à l'origine de l'écriture ; unique par type → pas de double crédit. */
+    sourceId: text('source_id').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    byUser: index('wallet_entries_user_idx').on(t.userId),
+    uniqueSource: uniqueIndex('wallet_entries_source_uq').on(t.type, t.sourceId),
+  }),
+);
+
 export type User = typeof users.$inferSelect;
+export type Beneficiary = typeof beneficiaries.$inferSelect;
+export type Transfer = typeof transfers.$inferSelect;
+export type Payment = typeof payments.$inferSelect;
 export type OtpPurpose = (typeof otpPurpose.enumValues)[number];

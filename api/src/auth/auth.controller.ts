@@ -81,7 +81,7 @@ export class AuthController {
   @Post('pin/verify')
   @HttpCode(200)
   @UseGuards(JwtAuthGuard)
-  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
   verifyPin(@CurrentUser() u: AuthUser, @Body() dto: VerifyPinDto) {
     return this.auth.verifyPin(u.sub, dto.pin);
   }

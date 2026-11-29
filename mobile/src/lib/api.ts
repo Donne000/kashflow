@@ -116,3 +116,101 @@ export const RatesApi = {
   quote: (amount: number, currency = 'XOF') =>
     api<Quote>(`/quote?amount=${amount}&currency=${currency}`),
 };
+
+// ---------------- Étape 2 : envois, bénéficiaires, wallet ----------------
+
+export type PayoutMethod = 'MOBILE_MONEY' | 'BANK' | 'CASH';
+export type FundingMethod = 'MOBILE_MONEY' | 'CARD' | 'WALLET';
+
+export type Corridor = {
+  country: string;
+  name: string;
+  currency: string;
+  dial: string;
+  methods: PayoutMethod[];
+  operators: string[];
+};
+
+export type Beneficiary = {
+  id: string;
+  firstName: string;
+  lastName: string;
+  country: string;
+  method: PayoutMethod;
+  operator: string | null;
+  phone: string | null;
+  bankName: string | null;
+  accountNumber: string | null;
+  favorite: boolean;
+};
+
+export type TransferStatus = 'AWAITING_PAYMENT' | 'PAID' | 'PAYOUT_PENDING' | 'DELIVERED' | 'FAILED' | 'CANCELLED';
+
+export type Payment = {
+  id: string;
+  status: 'PENDING' | 'SUCCEEDED' | 'FAILED';
+  method: string;
+  amount: number;
+  currency: string;
+  checkoutUrl: string | null;
+  failureReason: string | null;
+};
+
+export type Transfer = {
+  id: string;
+  reference: string;
+  beneficiaryId: string;
+  beneficiarySnapshot: Omit<Beneficiary, 'id' | 'favorite'>;
+  sendAmount: number;
+  fee: number;
+  total: number;
+  rate: number;
+  receiveAmount: number;
+  receiveCurrency: string;
+  fundingMethod: FundingMethod | null;
+  status: TransferStatus;
+  failureReason: string | null;
+  paidAt: string | null;
+  deliveredAt: string | null;
+  createdAt: string;
+  lastPayment?: Payment | null;
+};
+
+export type WalletEntry = {
+  id: string;
+  amount: number;
+  type: 'TOPUP' | 'TRANSFER_DEBIT' | 'REFUND';
+  createdAt: string;
+};
+
+export const MoneyApi = {
+  corridors: () => api<Corridor[]>('/corridors'),
+  beneficiaries: (country?: string) =>
+    api<Beneficiary[]>(`/beneficiaries${country ? `?country=${country}` : ''}`, { auth: true }),
+  createBeneficiary: (b: {
+    firstName: string;
+    lastName: string;
+    country: string;
+    method: PayoutMethod;
+    operator?: string;
+    phone?: string;
+    bankName?: string;
+    accountNumber?: string;
+    favorite?: boolean;
+  }) => api<Beneficiary>('/beneficiaries', { body: b, auth: true }),
+  deleteBeneficiary: (id: string) => api<{ ok: true }>(`/beneficiaries/${id}`, { method: 'DELETE', auth: true }),
+  transfers: (status?: 'IN_PROGRESS' | 'DELIVERED' | 'FAILED', limit = 20) =>
+    api<Transfer[]>(`/transfers?limit=${limit}${status ? `&status=${status}` : ''}`, { auth: true }),
+  transfer: (id: string) => api<Transfer>(`/transfers/${id}`, { auth: true }),
+  createTransfer: (beneficiaryId: string, sendAmount: number) =>
+    api<Transfer>('/transfers', { body: { beneficiaryId, sendAmount }, auth: true }),
+  confirmTransfer: (
+    id: string,
+    body: { pin: string; fundingMethod: FundingMethod; payerPhone?: string; payerOperator?: string },
+  ) => api<{ transfer: Transfer; payment: Payment | null }>(`/transfers/${id}/confirm`, { body, auth: true }),
+  cancelTransfer: (id: string) => api<Transfer>(`/transfers/${id}/cancel`, { method: 'POST', auth: true }),
+  wallet: () => api<{ balance: number; currency: string; entries: WalletEntry[] }>('/wallet', { auth: true }),
+  topup: (body: { amount: number; method: 'CARD' | 'MOBILE_MONEY'; phone?: string; operator?: string }) =>
+    api<Payment>('/wallet/topup', { body, auth: true }),
+  payment: (id: string) => api<Payment>(`/payments/${id}`, { auth: true }),
+};

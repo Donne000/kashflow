@@ -21,12 +21,14 @@ const OTP_MAX_ATTEMPTS = 5;
 const OTP_RESEND_DELAY_MS = 60 * 1000;
 const REFRESH_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const BCRYPT_COST = 12;
+const PIN_MAX_ATTEMPTS = 5;
+const PIN_LOCK_MS = 15 * 60 * 1000;
 const DUMMY_HASH = bcrypt.hashSync('kashflow-dummy', BCRYPT_COST);
 
-export type PublicUser = Omit<User, 'passwordHash' | 'pinHash'> & { hasPin: boolean };
+export type PublicUser = Omit<User, 'passwordHash' | 'pinHash' | 'pinFailedAttempts' | 'pinLockedUntil'> & { hasPin: boolean };
 
 export function toPublicUser(u: User): PublicUser {
-  const { passwordHash, pinHash, ...rest } = u;
+  const { passwordHash, pinHash, pinFailedAttempts, pinLockedUntil, ...rest } = u;
   return { ...rest, hasPin: !!pinHash };
 }
 
@@ -275,8 +277,28 @@ export class AuthService {
   async verifyPin(userId: string, pin: string) {
     const user = await this.findUserById(userId);
     if (!user?.pinHash) throw new BadRequestException('Aucun code PIN défini');
+    if (user.pinLockedUntil && user.pinLockedUntil > new Date()) {
+      const min = Math.ceil((user.pinLockedUntil.getTime() - Date.now()) / 60000);
+      throw new HttpException(`Trop d'essais. Réessayez dans ${min} min.`, HttpStatus.TOO_MANY_REQUESTS);
+    }
     if (!(await bcrypt.compare(pin, user.pinHash))) {
-      throw new UnauthorizedException('Code PIN incorrect');
+      // Compteur incrémenté en SQL : pas de perte d'essai si deux requêtes arrivent ensemble.
+      const [u] = await this.db
+        .update(users)
+        .set({ pinFailedAttempts: sql`${users.pinFailedAttempts} + 1` })
+        .where(eq(users.id, userId))
+        .returning({ attempts: users.pinFailedAttempts });
+      if (u.attempts >= PIN_MAX_ATTEMPTS) {
+        await this.db
+          .update(users)
+          .set({ pinFailedAttempts: 0, pinLockedUntil: new Date(Date.now() + PIN_LOCK_MS) })
+          .where(eq(users.id, userId));
+        throw new HttpException('Code PIN bloqué pendant 15 minutes', HttpStatus.TOO_MANY_REQUESTS);
+      }
+      throw new UnauthorizedException(`Code PIN incorrect (${PIN_MAX_ATTEMPTS - u.attempts} essai(s) restant(s))`);
+    }
+    if (user.pinFailedAttempts > 0) {
+      await this.db.update(users).set({ pinFailedAttempts: 0 }).where(eq(users.id, userId));
     }
     return { ok: true };
   }
