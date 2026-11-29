@@ -40,7 +40,11 @@ export type CollectionInput = {
 export class PaymentsService {
   private readonly logger = new Logger('Payments');
   readonly provider: PaymentProvider;
-  private readonly publicApiUrl = (process.env.PUBLIC_API_URL || 'http://localhost:3000/v1').replace(/\/$/, '');
+  private readonly publicApiUrl = (
+    process.env.PUBLIC_API_URL ||
+    // Render fournit l'adresse publique du service automatiquement.
+    (process.env.RENDER_EXTERNAL_URL ? `${process.env.RENDER_EXTERNAL_URL}/v1` : 'http://localhost:3000/v1')
+  ).replace(/\/$/, '');
 
   constructor(
     @InjectDb() private readonly db: Db,

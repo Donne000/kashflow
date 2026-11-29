@@ -12,8 +12,8 @@ services:
     rootDir: api
     plan: free
     buildCommand: npm ci --include=dev && npm run build
-    preDeployCommand: npm run migrate
-    startCommand: npm start
+    # L'offre gratuite n'a pas d'étape « pre-deploy » : les migrations tournent au démarrage.
+    startCommand: npm run migrate && npm start
     healthCheckPath: /v1/health
     envVars:
       - key: NODE_VERSION
@@ -34,9 +34,6 @@ services:
         value: sandbox
       - key: REQUIRE_KYC
         value: "false"
-      # URL publique de l'API, à renseigner après le premier déploiement
-      - key: PUBLIC_API_URL
-        sync: false
       # À renseigner toi-même dans le tableau de bord Render :
       - key: SASPAY_SECRET_KEY
         sync: false
