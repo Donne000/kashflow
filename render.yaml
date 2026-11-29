@@ -40,3 +40,21 @@ services:
         sync: false
       - key: SASPAY_WEBHOOK_SECRET
         sync: false
+
+  # Dashboard admin (site statique gratuit)
+  - type: web
+    name: kashflow-admin
+    runtime: static
+    rootDir: admin
+    buildCommand: npm ci && npm run build
+    staticPublishPath: dist
+    envVars:
+      - key: VITE_API_URL
+        value: https://kashflow-api-j6nb.onrender.com/v1
+    headers:
+      - path: /*
+        name: X-Frame-Options
+        value: DENY
+      - path: /*
+        name: X-Robots-Tag
+        value: noindex
