@@ -19,6 +19,11 @@ kashflow/
 | 3 | Vérification d'identité (KYC), notifications, API d'administration (statistiques, KYC, versements manuels) | ✅ — dashboard admin web ⏳ |
 | 4 | APK Android, mise en production, documentation | ⏳ |
 
+## En ligne
+
+- API : **https://kashflow-api-j6nb.onrender.com/v1** (Render, offre gratuite : le serveur s'endort après 15 min sans visite, le premier appel peut prendre ~50 s).
+- Paiements : mode test (`PAYMENT_PROVIDER=sandbox`) tant que les clés SasPay ne sont pas posées.
+
 ## API (`api/`)
 
 ### Lancer en local
