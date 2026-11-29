@@ -16,7 +16,7 @@ kashflow/
 |---|---|---|
 | 1 | Design system, onboarding, inscription, vérification SMS (OTP), connexion, mot de passe oublié, code PIN, accueil, profil | ✅ |
 | 2 | Bénéficiaires, devis, transfert, paiement SasPay (Mobile Money, carte, versements automatiques), wallet, historique, suivi, reçu | ✅ (clés SasPay à poser) |
-| 3 | Vérification d'identité (KYC), notifications, statistiques, support, paramètres, dashboard admin | ⏳ |
+| 3 | Vérification d'identité (KYC), notifications, API d'administration (statistiques, KYC, versements manuels) | ✅ — dashboard admin web ⏳ |
 | 4 | APK Android, mise en production, documentation | ⏳ |
 
 ## API (`api/`)
@@ -72,6 +72,13 @@ npm test
 | GET | `/wallet` 🔒 | Solde et mouvements |
 | POST | `/wallet/topup` 🔒 | Recharge |
 | POST | `/webhooks/:provider` | Notifications signées du prestataire de paiement |
+| GET / POST | `/kyc` 🔒 | État / envoi du dossier d'identité |
+| GET | `/notifications` 🔒 | Notifications (+ `POST /notifications/read-all`) |
+| GET | `/admin/stats`, `/admin/users`, `/admin/kyc`, `/admin/transfers` 👑 | Pilotage |
+| POST | `/admin/kyc/:id/approve` · `/reject` 👑 | Décision sur un dossier d'identité |
+| POST | `/admin/transfers/:id/delivered` · `/failed` 👑 | Clôture d'un versement fait à la main (échec = remboursement) |
+
+👑 = compte administrateur (`npm run make-admin -- email@exemple.com`).
 
 🔒 = en-tête `Authorization: Bearer <accessToken>`.
 
@@ -133,8 +140,6 @@ Variables optionnelles : `SASPAY_NETWORK_MAP` (JSON, ex. `{"TMONEY_TG":"tmoney_t
 
 Limite connue : Orange Money Côte d'Ivoire exige un code OTP composé avant le paiement, non géré dans l'app pour l'instant.
 
-## Prestataire de paiement (détails)
+## Cadre légal
 
-Encaissement via **iKeePay** (Mobile Money, 50+ opérateurs africains). Les clés restent côté serveur (variables d'environnement Render), jamais dans l'application. Chaque paiement est confirmé par webhook signé avant tout crédit.
-
-> Faire circuler l'argent de tiers est une activité réglementée (agrément d'établissement de paiement en Europe, BCEAO en zone UEMOA). Avant une ouverture au public, prévoir le cadre légal ou un partenaire agréé.
+Faire circuler l'argent de tiers est une activité réglementée (agrément d'établissement de paiement en Europe, BCEAO en zone UEMOA). Avant une ouverture au public, prévoir le cadre légal ou un partenaire agréé.
