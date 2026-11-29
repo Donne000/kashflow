@@ -5,7 +5,7 @@ import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'r
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { SectionTitle, TransferRow } from '../../components/kit';
 import { Avatar } from '../../components/ui';
-import { Beneficiary, MoneyApi, RatesApi, Transfer } from '../../lib/api';
+import { Beneficiary, MoneyApi, NotificationsApi, RatesApi, Transfer } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { avatarColor, FLAGS, initials } from '../../lib/format';
 import { useSend } from '../../lib/send';
@@ -23,6 +23,7 @@ export default function Home() {
   const [recent, setRecent] = useState<Transfer[]>([]);
   const [benefs, setBenefs] = useState<Beneficiary[]>([]);
   const [refreshing, setRefreshing] = useState(false);
+  const [unread, setUnread] = useState(0);
 
   const loadRate = useCallback(async () => {
     try {
@@ -38,6 +39,7 @@ export default function Home() {
     await Promise.all([
       MoneyApi.transfers(undefined, 3).then(setRecent).catch(() => undefined),
       MoneyApi.beneficiaries().then(setBenefs).catch(() => undefined),
+      NotificationsApi.list().then((n) => setUnread(n.unread)).catch(() => undefined),
     ]);
   }, []);
 
@@ -84,8 +86,9 @@ export default function Home() {
             <Text style={[type.bodySmall, { color: colors.muted }]}>Bonjour,</Text>
             <Text style={[type.h3, { color: colors.text }]}>{user.firstName}</Text>
           </View>
-          <Pressable style={styles.iconBtn} accessibilityLabel="Notifications">
+          <Pressable style={styles.iconBtn} accessibilityLabel="Notifications" onPress={() => router.push('/notifications')}>
             <Ionicons name="notifications-outline" size={20} color={colors.text} />
+            {unread > 0 ? <View style={styles.dot} /> : null}
           </Pressable>
           <Pressable
             style={[styles.iconBtn, { marginLeft: space.sm }]}
@@ -98,14 +101,18 @@ export default function Home() {
 
         {/* Vérification d'identité */}
         {!kycDone ? (
-          <View style={styles.kyc}>
+          <Pressable style={styles.kyc} onPress={() => router.push(user.kycStatus === 'PENDING' ? '/kyc/status' : '/kyc')}>
             <Ionicons name="shield-checkmark-outline" size={22} color={colors.warning} />
             <View style={{ flex: 1 }}>
-              <Text style={[type.label, { color: colors.text }]}>Vérifiez votre identité</Text>
-              <Text style={[type.bodySmall, { color: colors.muted }]}>Obligatoire pour les envois · 3 min</Text>
+              <Text style={[type.label, { color: colors.text }]}>
+                {user.kycStatus === 'PENDING' ? 'Vérification en cours' : user.kycStatus === 'REJECTED' ? 'Vérification refusée' : 'Vérifiez votre identité'}
+              </Text>
+              <Text style={[type.bodySmall, { color: colors.muted }]}>
+                {user.kycStatus === 'PENDING' ? 'Nous examinons vos documents' : 'Obligatoire pour les envois · 3 min'}
+              </Text>
             </View>
             <Ionicons name="chevron-forward" size={18} color={colors.muted} />
-          </View>
+          </Pressable>
         ) : null}
 
         {/* Envoi rapide */}
@@ -200,6 +207,17 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  dot: {
+    position: 'absolute',
+    top: 8,
+    right: 9,
+    width: 9,
+    height: 9,
+    borderRadius: 5,
+    backgroundColor: colors.error,
+    borderWidth: 1.5,
+    borderColor: colors.surface,
   },
   kyc: {
     flexDirection: 'row',

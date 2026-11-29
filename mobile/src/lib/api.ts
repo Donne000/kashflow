@@ -214,3 +214,44 @@ export const MoneyApi = {
     api<Payment>('/wallet/topup', { body, auth: true }),
   payment: (id: string) => api<Payment>(`/payments/${id}`, { auth: true }),
 };
+
+// ---------------- Étape 3 : identité, notifications ----------------
+
+export type KycDocType = 'PASSPORT' | 'ID_CARD' | 'RESIDENCE_PERMIT';
+export type KycPayload = {
+  legalLastName: string;
+  firstNames: string;
+  birthDate: string; // AAAA-MM-JJ
+  nationality: string;
+  address: string;
+  postalCode: string;
+  city: string;
+  docType: KycDocType;
+  frontImage: string;
+  backImage?: string;
+  selfieImage: string;
+};
+
+export type AppNotification = {
+  id: string;
+  kind: 'TRANSFER' | 'WALLET' | 'KYC' | 'SECURITY';
+  title: string;
+  body: string;
+  transferId: string | null;
+  readAt: string | null;
+  createdAt: string;
+};
+
+export const KycApi = {
+  status: () =>
+    api<{ status: User['kycStatus']; lastSubmission: { status: string; rejectReason: string | null; createdAt: string } | null }>(
+      '/kyc',
+      { auth: true },
+    ),
+  submit: (p: KycPayload) => api<{ status: 'PENDING' }>('/kyc', { body: p, auth: true }),
+};
+
+export const NotificationsApi = {
+  list: () => api<{ unread: number; items: AppNotification[] }>('/notifications', { auth: true }),
+  readAll: () => api<{ ok: true }>('/notifications/read-all', { method: 'POST', auth: true }),
+};

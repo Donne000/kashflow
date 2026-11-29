@@ -31,6 +31,13 @@
       "expo-secure-store",
       "expo-font",
       [
+        "expo-image-picker",
+        {
+          "cameraPermission": "KASHFLOW utilise l'appareil photo pour photographier votre pièce d'identité et prendre un selfie de vérification.",
+          "photosPermission": "KASHFLOW accède à vos photos pour importer votre pièce d'identité."
+        }
+      ],
+      [
         "expo-splash-screen",
         {
           "backgroundColor": "#0F3D3E",
