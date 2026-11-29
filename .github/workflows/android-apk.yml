@@ -1,0 +1,80 @@
+# Fabrique l'APK Android de l'app KASHFLOW à chaque modification de mobile/ sur main,
+# puis le publie dans « Releases » (et en artefact de l'exécution).
+# Aucun compte Expo nécessaire : build local Gradle après « expo prebuild ».
+name: APK Android
+
+on:
+  push:
+    branches: [main]
+    paths: ['mobile/**', '.github/workflows/android-apk.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-apk
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Dépendances
+        run: npm ci
+
+      - name: Vérification TypeScript
+        run: npx tsc --noEmit
+
+      - name: Génération du projet Android
+        run: npx expo prebuild --platform android --no-install --clean
+
+      - name: Compilation de l'APK
+        working-directory: mobile/android
+        env:
+          GRADLE_OPTS: -Xmx4g -Dorg.gradle.daemon=false
+        # arm64-v8a couvre la quasi-totalité des téléphones Android récents.
+        run: ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a --no-daemon
+
+      - name: Renommage
+        run: |
+          VERSION=$(node -p "require('./app.json').expo.version")
+          mkdir -p ../dist
+          cp android/app/build/outputs/apk/release/app-release.apk "../dist/kashflow-${VERSION}-build${{ github.run_number }}.apk"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kashflow-apk
+          path: dist/*.apk
+
+      - name: Publication dans Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: apk-build-${{ github.run_number }}
+          name: KASHFLOW ${{ env.VERSION }} (build ${{ github.run_number }})
+          body: |
+            APK Android de test (signé avec une clé de développement).
+            Connecté à l'API : voir mobile/app.json → extra.apiUrl.
+            Installation : télécharger le fichier .apk sur le téléphone et autoriser l'installation depuis cette source.
+          files: dist/*.apk
+          prerelease: true

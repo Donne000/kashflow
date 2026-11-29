@@ -5,3 +5,8 @@ dist-web/
 *.log
 .expo/
 mock.log
+
+# Générés par « expo prebuild »
+mobile/android/
+mobile/ios/
+dist/
