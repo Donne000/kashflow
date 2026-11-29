@@ -1,0 +1,35 @@
+# Déploiement Render (Blueprint) : Render → New → Blueprint → choisir ce dépôt.
+databases:
+  - name: kashflow-db
+    plan: free
+    databaseName: kashflow
+    user: kashflow
+
+services:
+  - type: web
+    name: kashflow-api
+    runtime: node
+    rootDir: api
+    plan: free
+    buildCommand: npm ci --include=dev && npm run build
+    preDeployCommand: npm run migrate
+    startCommand: npm start
+    healthCheckPath: /v1/health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: kashflow-db
+          property: connectionString
+      - key: DATABASE_SSL
+        value: "true"
+      - key: JWT_SECRET
+        generateValue: true
+      - key: SMS_PROVIDER
+        value: console
+      # À renseigner toi-même dans le tableau de bord Render (étape 2) :
+      - key: IKEEPAY_API_KEY
+        sync: false
+      - key: IKEEPAY_WEBHOOK_SECRET
+        sync: false

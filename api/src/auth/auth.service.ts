@@ -1,0 +1,289 @@
+import {
+  BadRequestException,
+  ConflictException,
+  HttpException,
+  HttpStatus,
+  Injectable,
+  NotFoundException,
+  UnauthorizedException,
+} from '@nestjs/common';
+import { JwtService } from '@nestjs/jwt';
+import * as bcrypt from 'bcryptjs';
+import { createHmac, randomBytes, randomInt } from 'crypto';
+import { and, desc, eq, isNull, or, sql } from 'drizzle-orm';
+import { Db, InjectDb } from '../db/db.module';
+import { OtpPurpose, otps, refreshTokens, User, users } from '../db/schema';
+import { RegisterDto } from './dto';
+import { SmsService } from './sms.service';
+
+const OTP_TTL_MS = 10 * 60 * 1000;
+const OTP_MAX_ATTEMPTS = 5;
+const OTP_RESEND_DELAY_MS = 60 * 1000;
+const REFRESH_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const BCRYPT_COST = 12;
+const DUMMY_HASH = bcrypt.hashSync('kashflow-dummy', BCRYPT_COST);
+
+export type PublicUser = Omit<User, 'passwordHash' | 'pinHash'> & { hasPin: boolean };
+
+export function toPublicUser(u: User): PublicUser {
+  const { passwordHash, pinHash, ...rest } = u;
+  return { ...rest, hasPin: !!pinHash };
+}
+
+/** +33612345621 → +336 •• •• 56 21 */
+export function maskPhone(phone: string): string {
+  return `${phone.slice(0, 4)} •• •• ${phone.slice(-4, -2)} ${phone.slice(-2)}`;
+}
+
+function normalizeIdentifier(identifier: string) {
+  const id = identifier.trim();
+  return id.includes('@')
+    ? ({ kind: 'email', value: id.toLowerCase() } as const)
+    : ({ kind: 'phone', value: id.replace(/[\s.-]/g, '') } as const);
+}
+
+@Injectable()
+export class AuthService {
+  constructor(
+    @InjectDb() private readonly db: Db,
+    private readonly jwt: JwtService,
+    private readonly sms: SmsService,
+  ) {}
+
+  private hmac(value: string) {
+    return createHmac('sha256', process.env.JWT_SECRET!).update(value).digest('hex');
+  }
+
+  private async findUserById(id: string) {
+    const [u] = await this.db.select().from(users).where(eq(users.id, id)).limit(1);
+    return u as User | undefined;
+  }
+
+  private async findByIdentifier(identifier: string) {
+    const n = normalizeIdentifier(identifier);
+    const [u] = await this.db
+      .select()
+      .from(users)
+      .where(n.kind === 'email' ? eq(users.email, n.value) : eq(users.phone, n.value))
+      .limit(1);
+    return u as User | undefined;
+  }
+
+  // ---------- OTP ----------
+
+  private async issueOtp(user: User, purpose: OtpPurpose) {
+    const [last] = await this.db
+      .select()
+      .from(otps)
+      .where(and(eq(otps.userId, user.id), eq(otps.purpose, purpose)))
+      .orderBy(desc(otps.createdAt))
+      .limit(1);
+    if (last && Date.now() - last.createdAt.getTime() < OTP_RESEND_DELAY_MS) {
+      throw new HttpException(
+        'Veuillez patienter avant de demander un nouveau code',
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+    const code = randomInt(0, 1_000_000).toString().padStart(6, '0');
+    await this.db.transaction(async (tx) => {
+      await tx
+        .update(otps)
+        .set({ usedAt: new Date() })
+        .where(and(eq(otps.userId, user.id), eq(otps.purpose, purpose), isNull(otps.usedAt)));
+      await tx.insert(otps).values({
+        userId: user.id,
+        purpose,
+        codeHash: this.hmac(`${user.id}:${code}`),
+        expiresAt: new Date(Date.now() + OTP_TTL_MS),
+      });
+    });
+    await this.sms.send(user.phone, `KASHFLOW : votre code est ${code}. Il expire dans 10 minutes.`);
+  }
+
+  private async consumeOtp(userId: string, purpose: OtpPurpose, code: string) {
+    const [otp] = await this.db
+      .select()
+      .from(otps)
+      .where(and(eq(otps.userId, userId), eq(otps.purpose, purpose), isNull(otps.usedAt)))
+      .orderBy(desc(otps.createdAt))
+      .limit(1);
+    if (!otp || otp.expiresAt < new Date() || otp.attempts >= OTP_MAX_ATTEMPTS) {
+      throw new BadRequestException('Code expiré, demandez-en un nouveau');
+    }
+    if (otp.codeHash !== this.hmac(`${userId}:${code}`)) {
+      await this.db
+        .update(otps)
+        .set({ attempts: sql`${otps.attempts} + 1` })
+        .where(eq(otps.id, otp.id));
+      throw new BadRequestException('Code incorrect');
+    }
+    // Marquage conditionnel : empêche deux requêtes simultanées d'utiliser le même code.
+    const used = await this.db
+      .update(otps)
+      .set({ usedAt: new Date() })
+      .where(and(eq(otps.id, otp.id), isNull(otps.usedAt)))
+      .returning({ id: otps.id });
+    if (used.length === 0) throw new BadRequestException('Code déjà utilisé');
+  }
+
+  // ---------- Jetons ----------
+
+  private async issueTokens(user: User) {
+    const accessToken = this.jwt.sign({ sub: user.id });
+    const refreshToken = randomBytes(48).toString('base64url');
+    await this.db.insert(refreshTokens).values({
+      userId: user.id,
+      tokenHash: this.hmac(refreshToken),
+      expiresAt: new Date(Date.now() + REFRESH_TTL_MS),
+    });
+    return { accessToken, refreshToken, user: toPublicUser(user) };
+  }
+
+  // ---------- Parcours ----------
+
+  async register(dto: RegisterDto) {
+    const [existing] = await this.db
+      .select({ email: users.email })
+      .from(users)
+      .where(or(eq(users.email, dto.email), eq(users.phone, dto.phone)))
+      .limit(1);
+    if (existing) {
+      throw new ConflictException(
+        existing.email === dto.email
+          ? 'Un compte existe déjà avec cet email'
+          : 'Un compte existe déjà avec ce numéro',
+      );
+    }
+    let user: User;
+    try {
+      [user] = await this.db
+        .insert(users)
+        .values({
+          firstName: dto.firstName,
+          lastName: dto.lastName,
+          email: dto.email,
+          phone: dto.phone,
+          country: dto.country.toUpperCase(),
+          passwordHash: await bcrypt.hash(dto.password, BCRYPT_COST),
+        })
+        .returning();
+    } catch (e: any) {
+      if (e?.code === '23505') throw new ConflictException('Un compte existe déjà');
+      throw e;
+    }
+    await this.issueOtp(user, 'VERIFY_PHONE');
+    return { userId: user.id, phoneMasked: maskPhone(user.phone) };
+  }
+
+  async verifyPhone(userId: string, code: string) {
+    const user = await this.findUserById(userId);
+    if (!user) throw new NotFoundException('Compte introuvable');
+    await this.consumeOtp(userId, 'VERIFY_PHONE', code);
+    const [updated] = await this.db
+      .update(users)
+      .set({ phoneVerified: true })
+      .where(eq(users.id, userId))
+      .returning();
+    return this.issueTokens(updated);
+  }
+
+  async resendPhoneOtp(userId: string) {
+    const user = await this.findUserById(userId);
+    if (!user || user.phoneVerified) throw new BadRequestException('Aucune vérification en attente');
+    await this.issueOtp(user, 'VERIFY_PHONE');
+    return { phoneMasked: maskPhone(user.phone) };
+  }
+
+  async login(identifier: string, password: string) {
+    const user = await this.findByIdentifier(identifier);
+    // On compare toujours un hash pour ne pas révéler (par le temps de réponse) si le compte existe.
+    const ok = await bcrypt.compare(password, user?.passwordHash ?? DUMMY_HASH);
+    if (!user || !ok) throw new UnauthorizedException('Identifiants incorrects');
+    if (!user.phoneVerified) {
+      await this.issueOtp(user, 'VERIFY_PHONE').catch(() => undefined);
+      return {
+        status: 'PHONE_NOT_VERIFIED' as const,
+        userId: user.id,
+        phoneMasked: maskPhone(user.phone),
+      };
+    }
+    return { status: 'OK' as const, ...(await this.issueTokens(user)) };
+  }
+
+  async forgotPassword(identifier: string) {
+    const user = await this.findByIdentifier(identifier);
+    if (user) await this.issueOtp(user, 'RESET_PASSWORD').catch(() => undefined);
+    // Réponse identique que le compte existe ou non.
+    return { ok: true };
+  }
+
+  async resetPassword(identifier: string, code: string, newPassword: string) {
+    const user = await this.findByIdentifier(identifier);
+    if (!user) throw new BadRequestException('Code expiré, demandez-en un nouveau');
+    await this.consumeOtp(user.id, 'RESET_PASSWORD', code);
+    const passwordHash = await bcrypt.hash(newPassword, BCRYPT_COST);
+    await this.db.transaction(async (tx) => {
+      await tx.update(users).set({ passwordHash }).where(eq(users.id, user.id));
+      await tx
+        .update(refreshTokens)
+        .set({ revokedAt: new Date() })
+        .where(and(eq(refreshTokens.userId, user.id), isNull(refreshTokens.revokedAt)));
+    });
+    return { ok: true };
+  }
+
+  async refresh(refreshToken: string) {
+    // Révocation atomique : un même jeton ne peut être échangé qu'une fois.
+    const [revoked] = await this.db
+      .update(refreshTokens)
+      .set({ revokedAt: new Date() })
+      .where(
+        and(
+          eq(refreshTokens.tokenHash, this.hmac(refreshToken)),
+          isNull(refreshTokens.revokedAt),
+          sql`${refreshTokens.expiresAt} > now()`,
+        ),
+      )
+      .returning({ userId: refreshTokens.userId });
+    if (!revoked) throw new UnauthorizedException('Session expirée');
+    const user = await this.findUserById(revoked.userId);
+    if (!user) throw new UnauthorizedException('Session expirée');
+    return this.issueTokens(user);
+  }
+
+  async logout(refreshToken: string) {
+    await this.db
+      .update(refreshTokens)
+      .set({ revokedAt: new Date() })
+      .where(and(eq(refreshTokens.tokenHash, this.hmac(refreshToken)), isNull(refreshTokens.revokedAt)));
+    return { ok: true };
+  }
+
+  // ---------- Code PIN (confirmation des transferts) ----------
+
+  async setPin(userId: string, pin: string) {
+    if (/^(\d)\1{3}$/.test(pin) || ['1234', '4321', '0123', '9876'].includes(pin)) {
+      throw new BadRequestException('Code PIN trop simple');
+    }
+    await this.db
+      .update(users)
+      .set({ pinHash: await bcrypt.hash(pin, BCRYPT_COST) })
+      .where(eq(users.id, userId));
+    return { ok: true };
+  }
+
+  async verifyPin(userId: string, pin: string) {
+    const user = await this.findUserById(userId);
+    if (!user?.pinHash) throw new BadRequestException('Aucun code PIN défini');
+    if (!(await bcrypt.compare(pin, user.pinHash))) {
+      throw new UnauthorizedException('Code PIN incorrect');
+    }
+    return { ok: true };
+  }
+
+  async me(userId: string) {
+    const user = await this.findUserById(userId);
+    if (!user) throw new NotFoundException();
+    return toPublicUser(user);
+  }
+}

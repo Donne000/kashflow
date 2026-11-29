@@ -1,0 +1,49 @@
+{
+  "expo": {
+    "name": "KASHFLOW",
+    "slug": "kashflow",
+    "scheme": "kashflow",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "backgroundColor": "#0F3D3E",
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "com.blessmax.kashflow"
+    },
+    "android": {
+      "package": "com.blessmax.kashflow",
+      "adaptiveIcon": {
+        "backgroundColor": "#0F3D3E",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "favicon": "./assets/favicon.png",
+      "bundler": "metro"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      "expo-font",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#0F3D3E",
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 120
+        }
+      ]
+    ],
+    "experiments": {
+      "typedRoutes": false
+    },
+    "extra": {
+      "apiUrl": "http://localhost:3000/v1"
+    }
+  }
+}
