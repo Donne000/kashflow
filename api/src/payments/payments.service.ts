@@ -9,6 +9,7 @@ import {
 import { and, eq, sql } from 'drizzle-orm';
 import { Db, InjectDb } from '../db/db.module';
 import { Payment, payments, transfers, users, walletEntries } from '../db/schema';
+import { NotificationsService } from '../notifications/notifications.module';
 import { eurCentsToXof } from '../rates/rates.module';
 import { IkeepayProvider } from './ikeepay.provider';
 import { CollectionMethod, PaymentProvider } from './provider';
@@ -41,7 +42,10 @@ export class PaymentsService {
   readonly provider: PaymentProvider;
   private readonly publicApiUrl = (process.env.PUBLIC_API_URL || 'http://localhost:3000/v1').replace(/\/$/, '');
 
-  constructor(@InjectDb() private readonly db: Db) {
+  constructor(
+    @InjectDb() private readonly db: Db,
+    private readonly notifier: NotificationsService,
+  ) {
     const name = process.env.PAYMENT_PROVIDER || 'sandbox';
     if (name === 'saspay') this.provider = new SaspayProvider(`${this.publicApiUrl}/payment-return`);
     else if (name === 'ikeepay') this.provider = new IkeepayProvider(this.publicApiUrl);
@@ -171,6 +175,7 @@ export class PaymentsService {
   /** Résultat d'un encaissement (webhook, page sandbox ou réponse immédiate). Idempotent. */
   async settleCollection(paymentId: string, ok: boolean, reason?: string, raw?: unknown) {
     let payoutTransferId: string | null = null;
+    let notice: [string, 'TRANSFER' | 'WALLET', string, string, string?] | null = null;
     await this.db.transaction(async (tx) => {
       const [p] = await tx.select().from(payments).where(eq(payments.id, paymentId)).for('update');
       if (!p) throw new NotFoundException('Paiement introuvable');
@@ -179,13 +184,17 @@ export class PaymentsService {
         .update(payments)
         .set({ status: ok ? 'SUCCEEDED' : 'FAILED', failureReason: ok ? null : reason ?? 'Paiement refusé', ...(raw ? { raw } : {}) })
         .where(eq(payments.id, p.id));
-      if (!ok) return; // le transfert reste en attente : l'utilisateur peut réessayer
+      if (!ok) {
+        notice = [p.userId, p.kind === 'WALLET_TOPUP' ? 'WALLET' : 'TRANSFER', 'Paiement refusé', reason ?? 'Votre paiement n’a pas abouti. Vous pouvez réessayer.', p.transferId ?? undefined];
+        return; // le transfert reste en attente : l'utilisateur peut réessayer
+      }
 
       if (p.kind === 'WALLET_TOPUP') {
         await tx
           .insert(walletEntries)
           .values({ userId: p.userId, amountCents: p.currency === 'EUR' ? p.amount : Math.floor((p.amount * 100) / 655.957), type: 'TOPUP', sourceId: p.id })
           .onConflictDoNothing();
+        notice = [p.userId, 'WALLET', 'Wallet rechargé', 'Votre recharge a bien été créditée.'];
         return;
       }
 
@@ -196,6 +205,7 @@ export class PaymentsService {
           .set({ status: 'PAID', paidAt: new Date(), fundingMethod: p.method as any })
           .where(eq(transfers.id, t.id));
         payoutTransferId = t.id;
+        notice = [p.userId, 'TRANSFER', 'Paiement reçu', `Votre envoi ${t.reference} est en route.`, t.id];
       } else {
         // Paiement arrivé sur un transfert annulé ou déjà payé : on crédite le wallet pour ne rien perdre.
         await tx
@@ -204,6 +214,7 @@ export class PaymentsService {
           .onConflictDoNothing();
       }
     });
+    if (notice) await this.notifier.notify(...(notice as [string, 'TRANSFER', string, string, string?]));
     if (payoutTransferId) await this.startPayout(payoutTransferId);
   }
 
@@ -255,6 +266,7 @@ export class PaymentsService {
 
   /** Résultat d'un versement. En cas d'échec, l'expéditeur est remboursé sur son wallet. */
   async settlePayout(paymentId: string, ok: boolean, reason?: string, raw?: unknown) {
+    let done: { userId: string; transferId: string; reference: string; name: string } | null = null;
     await this.db.transaction(async (tx) => {
       const [p] = await tx.select().from(payments).where(eq(payments.id, paymentId)).for('update');
       if (!p || p.kind !== 'PAYOUT' || p.status !== 'PENDING') return;
@@ -263,6 +275,7 @@ export class PaymentsService {
         .set({ status: ok ? 'SUCCEEDED' : 'FAILED', failureReason: ok ? null : reason ?? 'Versement échoué', ...(raw ? { raw } : {}) })
         .where(eq(payments.id, p.id));
       const [t] = await tx.select().from(transfers).where(eq(transfers.id, p.transferId!)).for('update');
+      done = { userId: t.userId, transferId: t.id, reference: t.reference, name: (t.beneficiarySnapshot as any).firstName };
       if (ok) {
         await tx.update(transfers).set({ status: 'DELIVERED', deliveredAt: new Date() }).where(eq(transfers.id, t.id));
       } else {
@@ -276,6 +289,40 @@ export class PaymentsService {
           .onConflictDoNothing();
       }
     });
+    if (done) {
+      const d = done as { userId: string; transferId: string; reference: string; name: string };
+      await this.notifier.notify(
+        d.userId,
+        'TRANSFER',
+        ok ? `${d.name} a reçu l'argent` : 'Transfert échoué',
+        ok ? `Le transfert ${d.reference} est livré.` : `Le transfert ${d.reference} n'a pas pu être versé. Le montant a été remboursé sur votre wallet.`,
+        d.transferId,
+      );
+    }
+  }
+
+  /** Clôture manuelle par un administrateur d'un transfert payé (versement fait hors API). */
+  async settleManually(transferId: string, ok: boolean, adminId: string, reason?: string) {
+    const [t] = await this.db.select().from(transfers).where(eq(transfers.id, transferId));
+    if (!t) throw new NotFoundException('Transfert introuvable');
+    if (t.status !== 'PAID') throw new BadRequestException('Seul un transfert payé et non encore versé peut être clôturé à la main');
+    const [payout] = await this.db
+      .insert(payments)
+      .values({
+        userId: t.userId,
+        transferId: t.id,
+        kind: 'PAYOUT',
+        provider: 'manual',
+        providerRef: `admin:${adminId}`,
+        method: (t.beneficiarySnapshot as any).method,
+        amount: t.receiveAmount,
+        currency: t.receiveCurrency,
+      })
+      .returning();
+    await this.db.update(transfers).set({ status: 'PAYOUT_PENDING' }).where(eq(transfers.id, t.id));
+    await this.settlePayout(payout.id, ok, reason);
+    this.logger.log(`Transfert ${t.reference} clôturé à la main (${ok ? 'livré' : 'échoué'}) par ${adminId}`);
+    return { ok: true };
   }
 
   // ---------------- Webhooks ----------------

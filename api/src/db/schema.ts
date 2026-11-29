@@ -188,6 +188,55 @@ export const walletEntries = pgTable(
   }),
 );
 
+// ---------- Étape 3 : vérification d'identité, notifications ----------
+
+export const kycDocType = pgEnum('kyc_doc_type', ['PASSPORT', 'ID_CARD', 'RESIDENCE_PERMIT']);
+
+export const kycSubmissions = pgTable(
+  'kyc_submissions',
+  {
+    id: text('id').primaryKey().$defaultFn(createId),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    legalLastName: text('legal_last_name').notNull(),
+    firstNames: text('first_names').notNull(),
+    birthDate: text('birth_date').notNull(), // AAAA-MM-JJ
+    nationality: text('nationality').notNull(),
+    address: text('address').notNull(),
+    postalCode: text('postal_code').notNull(),
+    city: text('city').notNull(),
+    docType: kycDocType('doc_type').notNull(),
+    // Images en base64 (JPEG/PNG). Accès réservé aux administrateurs.
+    frontImage: text('front_image').notNull(),
+    backImage: text('back_image'),
+    selfieImage: text('selfie_image').notNull(),
+    status: kycStatus('status').notNull().default('PENDING'),
+    rejectReason: text('reject_reason'),
+    reviewedBy: text('reviewed_by'),
+    reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({ byUser: index('kyc_user_idx').on(t.userId, t.createdAt) }),
+);
+
+export const notifications = pgTable(
+  'notifications',
+  {
+    id: text('id').primaryKey().$defaultFn(createId),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    kind: text('kind').notNull(), // TRANSFER, WALLET, KYC, SECURITY
+    title: text('title').notNull(),
+    body: text('body').notNull(),
+    transferId: text('transfer_id'),
+    readAt: timestamp('read_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({ byUser: index('notifications_user_idx').on(t.userId, t.createdAt) }),
+);
+
 export type User = typeof users.$inferSelect;
 export type Beneficiary = typeof beneficiaries.$inferSelect;
 export type Transfer = typeof transfers.$inferSelect;

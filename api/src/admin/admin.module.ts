@@ -1,0 +1,213 @@
+import {
+  BadRequestException,
+  Body,
+  CanActivate,
+  Controller,
+  ExecutionContext,
+  ForbiddenException,
+  Get,
+  HttpCode,
+  Injectable,
+  Module,
+  NotFoundException,
+  Param,
+  Post,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
+import { and, desc, eq, gte, ilike, inArray, or, sql } from 'drizzle-orm';
+import { AuthUser, CurrentUser, JwtAuthGuard } from '../auth/jwt.guard';
+import { toPublicUser } from '../auth/auth.service';
+import { Db, InjectDb } from '../db/db.module';
+import { kycSubmissions, transfers, users } from '../db/schema';
+import { publicTransfer } from '../money/transfers.controller';
+import { MoneyModule } from '../money/money.module';
+import { NotificationsService } from '../notifications/notifications.module';
+import { PaymentsService } from '../payments/payments.service';
+
+@Injectable()
+export class AdminGuard implements CanActivate {
+  constructor(@InjectDb() private readonly db: Db) {}
+  async canActivate(ctx: ExecutionContext) {
+    const req = ctx.switchToHttp().getRequest();
+    const [u] = await this.db.select({ isAdmin: users.isAdmin }).from(users).where(eq(users.id, req.user?.sub));
+    if (!u?.isAdmin) throw new ForbiddenException('Accès réservé aux administrateurs');
+    return true;
+  }
+}
+
+const kycListColumns = {
+  id: kycSubmissions.id,
+  userId: kycSubmissions.userId,
+  legalLastName: kycSubmissions.legalLastName,
+  firstNames: kycSubmissions.firstNames,
+  birthDate: kycSubmissions.birthDate,
+  nationality: kycSubmissions.nationality,
+  city: kycSubmissions.city,
+  docType: kycSubmissions.docType,
+  status: kycSubmissions.status,
+  rejectReason: kycSubmissions.rejectReason,
+  createdAt: kycSubmissions.createdAt,
+  reviewedAt: kycSubmissions.reviewedAt,
+  email: users.email,
+  phone: users.phone,
+};
+
+/** Page « 06 — Admin Dashboard » : pilotage, vérifications d'identité, versements manuels. */
+@Controller('admin')
+@UseGuards(JwtAuthGuard, AdminGuard)
+export class AdminController {
+  constructor(
+    @InjectDb() private readonly db: Db,
+    private readonly payments: PaymentsService,
+    private readonly notifier: NotificationsService,
+  ) {}
+
+  @Get('stats')
+  async stats() {
+    const since30 = new Date(Date.now() - 30 * 24 * 3600 * 1000);
+    const startOfDay = new Date();
+    startOfDay.setHours(0, 0, 0, 0);
+    const done = ['PAID', 'PAYOUT_PENDING', 'DELIVERED'] as const;
+    const [[u], [k], [m], [d], [q], byStatus, daily] = await Promise.all([
+      this.db.select({ n: sql<number>`count(*)::int` }).from(users),
+      this.db.select({ n: sql<number>`count(*)::int` }).from(users).where(eq(users.kycStatus, 'PENDING')),
+      this.db
+        .select({
+          n: sql<number>`count(*)::int`,
+          volume: sql<number>`coalesce(sum(${transfers.sendCents}),0)::int`,
+          fees: sql<number>`coalesce(sum(${transfers.feeCents}),0)::int`,
+        })
+        .from(transfers)
+        .where(and(inArray(transfers.status, [...done]), gte(transfers.createdAt, since30))),
+      this.db
+        .select({ n: sql<number>`count(*)::int`, volume: sql<number>`coalesce(sum(${transfers.sendCents}),0)::int` })
+        .from(transfers)
+        .where(and(inArray(transfers.status, [...done]), gte(transfers.createdAt, startOfDay))),
+      this.db.select({ n: sql<number>`count(*)::int` }).from(transfers).where(eq(transfers.status, 'PAID')),
+      this.db
+        .select({ status: transfers.status, n: sql<number>`count(*)::int` })
+        .from(transfers)
+        .where(gte(transfers.createdAt, since30))
+        .groupBy(transfers.status),
+      this.db
+        .select({
+          day: sql<string>`to_char(date_trunc('day', ${transfers.createdAt}), 'YYYY-MM-DD')`,
+          volume: sql<number>`coalesce(sum(${transfers.sendCents}),0)::int`,
+          n: sql<number>`count(*)::int`,
+        })
+        .from(transfers)
+        .where(and(inArray(transfers.status, [...done]), gte(transfers.createdAt, since30)))
+        .groupBy(sql`1`)
+        .orderBy(sql`1`),
+    ]);
+    return {
+      users: u.n,
+      kycPending: k.n,
+      toPayout: q.n,
+      last30: { transfers: m.n, volume: m.volume / 100, fees: m.fees / 100 },
+      today: { transfers: d.n, volume: d.volume / 100 },
+      byStatus,
+      daily: daily.map((r) => ({ day: r.day, volume: r.volume / 100, transfers: r.n })),
+    };
+  }
+
+  // ---------- Utilisateurs ----------
+
+  @Get('users')
+  async users(@Query('q') q?: string) {
+    const where = q
+      ? or(ilike(users.email, `%${q}%`), ilike(users.phone, `%${q}%`), ilike(users.lastName, `%${q}%`), ilike(users.firstName, `%${q}%`))
+      : undefined;
+    const rows = await this.db.select().from(users).where(where).orderBy(desc(users.createdAt)).limit(100);
+    return rows.map(toPublicUser);
+  }
+
+  // ---------- Vérifications d'identité ----------
+
+  @Get('kyc')
+  kycList(@Query('status') status = 'PENDING') {
+    return this.db
+      .select(kycListColumns)
+      .from(kycSubmissions)
+      .innerJoin(users, eq(users.id, kycSubmissions.userId))
+      .where(eq(kycSubmissions.status, status as any))
+      .orderBy(kycSubmissions.createdAt)
+      .limit(100);
+  }
+
+  @Get('kyc/:id')
+  async kycDetail(@Param('id') id: string) {
+    const [row] = await this.db
+      .select({ ...kycListColumns, address: kycSubmissions.address, postalCode: kycSubmissions.postalCode, frontImage: kycSubmissions.frontImage, backImage: kycSubmissions.backImage, selfieImage: kycSubmissions.selfieImage, accountFirstName: users.firstName, accountLastName: users.lastName })
+      .from(kycSubmissions)
+      .innerJoin(users, eq(users.id, kycSubmissions.userId))
+      .where(eq(kycSubmissions.id, id));
+    if (!row) throw new NotFoundException();
+    return row;
+  }
+
+  private async decideKyc(id: string, adminId: string, approve: boolean, reason?: string) {
+    const [sub] = await this.db
+      .update(kycSubmissions)
+      .set({ status: approve ? 'VERIFIED' : 'REJECTED', rejectReason: approve ? null : reason, reviewedBy: adminId, reviewedAt: new Date() })
+      .where(and(eq(kycSubmissions.id, id), eq(kycSubmissions.status, 'PENDING')))
+      .returning();
+    if (!sub) throw new BadRequestException('Dossier introuvable ou déjà traité');
+    await this.db.update(users).set({ kycStatus: approve ? 'VERIFIED' : 'REJECTED' }).where(eq(users.id, sub.userId));
+    await this.notifier.notify(
+      sub.userId,
+      'KYC',
+      approve ? 'Identité vérifiée' : 'Vérification refusée',
+      approve ? 'Votre compte est actif. Vous pouvez envoyer jusqu’à 2 000 € par transfert.' : `Motif : ${reason}. Vous pouvez soumettre un nouveau dossier.`,
+    );
+    return { ok: true };
+  }
+
+  @Post('kyc/:id/approve')
+  @HttpCode(200)
+  approve(@Param('id') id: string, @CurrentUser() a: AuthUser) {
+    return this.decideKyc(id, a.sub, true);
+  }
+
+  @Post('kyc/:id/reject')
+  @HttpCode(200)
+  reject(@Param('id') id: string, @CurrentUser() a: AuthUser, @Body() body: { reason?: string }) {
+    const reason = String(body?.reason ?? '').trim();
+    if (reason.length < 3) throw new BadRequestException('Indiquez le motif du refus');
+    return this.decideKyc(id, a.sub, false, reason.slice(0, 200));
+  }
+
+  // ---------- Transferts ----------
+
+  @Get('transfers')
+  async transfers(@Query('status') status?: string) {
+    const rows = await this.db
+      .select({ t: transfers, email: users.email, sender: sql<string>`${users.firstName} || ' ' || ${users.lastName}` })
+      .from(transfers)
+      .innerJoin(users, eq(users.id, transfers.userId))
+      .where(status ? eq(transfers.status, status as any) : undefined)
+      .orderBy(desc(transfers.createdAt))
+      .limit(200);
+    return rows.map((r) => ({ ...publicTransfer(r.t), senderEmail: r.email, senderName: r.sender }));
+  }
+
+  /** Versement effectué à la main (virement, retrait, ou prestataire sans API de versement). */
+  @Post('transfers/:id/delivered')
+  @HttpCode(200)
+  delivered(@Param('id') id: string, @CurrentUser() a: AuthUser) {
+    return this.payments.settleManually(id, true, a.sub);
+  }
+
+  /** Versement impossible : le transfert échoue et l'expéditeur est remboursé sur son wallet. */
+  @Post('transfers/:id/failed')
+  @HttpCode(200)
+  failed(@Param('id') id: string, @CurrentUser() a: AuthUser, @Body() body: { reason?: string }) {
+    const reason = String(body?.reason ?? '').trim();
+    if (reason.length < 3) throw new BadRequestException('Indiquez le motif');
+    return this.payments.settleManually(id, false, a.sub, reason.slice(0, 200));
+  }
+}
+
+@Module({ imports: [MoneyModule], controllers: [AdminController], providers: [AdminGuard] })
+export class AdminModule {}
