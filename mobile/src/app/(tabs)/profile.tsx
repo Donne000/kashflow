@@ -5,7 +5,7 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Avatar, Button } from '../../components/ui';
 import { useAuth } from '../../lib/auth';
-import { RESIDENCE_COUNTRIES } from '../../lib/countries';
+import { countryByCode } from '../../lib/countries';
 import { colors, radius, space, type } from '../../theme';
 
 const KYC_LABEL = {
@@ -42,7 +42,7 @@ export default function Profile() {
           <Row
             icon="flag-outline"
             label="Pays de résidence"
-            value={RESIDENCE_COUNTRIES.find((c) => c.code === user.country)?.name ?? user.country}
+            value={countryByCode(user.country)?.name ?? user.country}
           />
           <Row icon="keypad-outline" label="Code PIN" value={user.hasPin ? 'Défini' : 'Non défini'} last />
         </View>

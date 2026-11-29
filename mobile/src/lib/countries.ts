@@ -1,33 +1,19 @@
-/** Pays de résidence proposés à l'inscription : Afrique de l'Ouest et centrale, puis Europe. */
-export const RESIDENCE_COUNTRIES = [
-  // Afrique
-  { code: 'BJ', name: 'Bénin', flag: '🇧🇯', dial: '+229', region: 'Afrique' },
-  { code: 'CI', name: "Côte d'Ivoire", flag: '🇨🇮', dial: '+225', region: 'Afrique' },
-  { code: 'SN', name: 'Sénégal', flag: '🇸🇳', dial: '+221', region: 'Afrique' },
-  { code: 'TG', name: 'Togo', flag: '🇹🇬', dial: '+228', region: 'Afrique' },
-  { code: 'BF', name: 'Burkina Faso', flag: '🇧🇫', dial: '+226', region: 'Afrique' },
-  { code: 'ML', name: 'Mali', flag: '🇲🇱', dial: '+223', region: 'Afrique' },
-  { code: 'NE', name: 'Niger', flag: '🇳🇪', dial: '+227', region: 'Afrique' },
-  { code: 'GN', name: 'Guinée', flag: '🇬🇳', dial: '+224', region: 'Afrique' },
-  { code: 'CM', name: 'Cameroun', flag: '🇨🇲', dial: '+237', region: 'Afrique' },
-  { code: 'GA', name: 'Gabon', flag: '🇬🇦', dial: '+241', region: 'Afrique' },
-  { code: 'CG', name: 'Congo', flag: '🇨🇬', dial: '+242', region: 'Afrique' },
-  { code: 'CD', name: 'RD Congo', flag: '🇨🇩', dial: '+243', region: 'Afrique' },
-  { code: 'NG', name: 'Nigeria', flag: '🇳🇬', dial: '+234', region: 'Afrique' },
-  { code: 'GH', name: 'Ghana', flag: '🇬🇭', dial: '+233', region: 'Afrique' },
-  { code: 'MA', name: 'Maroc', flag: '🇲🇦', dial: '+212', region: 'Afrique' },
-  // Europe
-  { code: 'FR', name: 'France', flag: '🇫🇷', dial: '+33', region: 'Europe' },
-  { code: 'BE', name: 'Belgique', flag: '🇧🇪', dial: '+32', region: 'Europe' },
-  { code: 'IT', name: 'Italie', flag: '🇮🇹', dial: '+39', region: 'Europe' },
-  { code: 'ES', name: 'Espagne', flag: '🇪🇸', dial: '+34', region: 'Europe' },
-  { code: 'DE', name: 'Allemagne', flag: '🇩🇪', dial: '+49', region: 'Europe' },
-  { code: 'CH', name: 'Suisse', flag: '🇨🇭', dial: '+41', region: 'Europe' },
-  { code: 'LU', name: 'Luxembourg', flag: '🇱🇺', dial: '+352', region: 'Europe' },
-  { code: 'NL', name: 'Pays-Bas', flag: '🇳🇱', dial: '+31', region: 'Europe' },
-  { code: 'PT', name: 'Portugal', flag: '🇵🇹', dial: '+351', region: 'Europe' },
-  { code: 'GB', name: 'Royaume-Uni', flag: '🇬🇧', dial: '+44', region: 'Europe' },
-] as const;
+import { ALL_COUNTRIES } from './all-countries';
+
+export type Country = { code: string; name: string; flag: string; dial: string };
+
+/** Pays proposés en tête de liste à l'inscription. */
+const SUGGESTED = ['BJ', 'CI', 'SN', 'TG', 'FR', 'BE', 'CM', 'US', 'CA', 'GB'];
+
+/** Tous les pays du monde (noms en français), suggestions en premier. */
+export const RESIDENCE_COUNTRIES: (Country & { region: string })[] = [
+  ...SUGGESTED.map((c) => ({ ...(ALL_COUNTRIES.find((x) => x.code === c) as Country), region: 'Suggestions' })),
+  ...ALL_COUNTRIES.filter((c) => !SUGGESTED.includes(c.code)).map((c) => ({ ...c, region: 'Tous les pays' })),
+];
+
+export function countryByCode(code: string): Country | undefined {
+  return ALL_COUNTRIES.find((c) => c.code === code);
+}
 
 export type ResidenceCountry = (typeof RESIDENCE_COUNTRIES)[number];
 

@@ -32,6 +32,7 @@ export default function Register() {
   const [password, setPassword] = useState('');
   const [accepted, setAccepted] = useState(false);
   const [picker, setPicker] = useState(false);
+  const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -189,13 +190,32 @@ export default function Register() {
       <Modal visible={picker} animationType="slide" onRequestClose={() => setPicker(false)}>
         <SafeAreaView style={{ flex: 1, backgroundColor: colors.background, padding: space.xl }}>
           <Header title="Pays de résidence" onBack={() => setPicker(false)} />
+          <Field
+            label="Rechercher"
+            value={search}
+            onChangeText={setSearch}
+            placeholder="Pays ou indicatif (ex. Bénin, +229)"
+            containerStyle={{ marginTop: space.md }}
+          />
           <FlatList
-            data={RESIDENCE_COUNTRIES}
-            keyExtractor={(c) => c.code}
+            data={
+              search.trim()
+                ? RESIDENCE_COUNTRIES.filter(
+                    (c, i, all) =>
+                      all.findIndex((x) => x.code === c.code) === i &&
+                      (c.name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').includes(
+                        search.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''),
+                      ) ||
+                        c.dial.includes(search.trim().replace(/^00/, '+'))),
+                  )
+                : RESIDENCE_COUNTRIES
+            }
+            initialNumToRender={30}
+            keyExtractor={(c, i) => `${c.region}-${c.code}-${i}`}
             contentContainerStyle={{ gap: space.sm, paddingTop: space.lg }}
             renderItem={({ item, index }) => (
               <View style={{ gap: space.sm }}>
-                {index === 0 || RESIDENCE_COUNTRIES[index - 1].region !== item.region ? (
+                {!search.trim() && (index === 0 || RESIDENCE_COUNTRIES[index - 1].region !== item.region) ? (
                   <Text style={[type.caption, { color: colors.muted, marginTop: index ? space.md : 0 }]}>
                     {item.region.toUpperCase()}
                   </Text>
@@ -204,6 +224,7 @@ export default function Register() {
                 style={[styles.select, item.code === country.code && { borderColor: colors.primary }]}
                 onPress={() => {
                   setCountry(item);
+                  setSearch('');
                   setPicker(false);
                 }}
               >
