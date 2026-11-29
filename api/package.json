@@ -40,5 +40,8 @@
     "drizzle-kit": "^0.28.1",
     "ts-node": "^10.9.2",
     "typescript": "^5.9.3"
+  },
+  "engines": {
+    "node": ">=22"
   }
 }
