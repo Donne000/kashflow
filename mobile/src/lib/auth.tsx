@@ -32,6 +32,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUser(s.user);
   }, []);
 
+  // Fonction stable : sinon les écrans qui rechargent le profil au focus bouclent sans fin.
+  const reloadUser = useCallback(async () => {
+    setUser(await AuthApi.me());
+  }, []);
+
   const clear = useCallback(async () => {
     access.current = null;
     refreshToken.current = null;
@@ -87,9 +92,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         await storage.set(ONBOARDED_KEY, '1');
         setOnboardedState(true);
       },
-      reloadUser: async () => setUser(await AuthApi.me()),
+      reloadUser,
     }),
-    [ready, user, onboarded, applySession, clear],
+    [ready, user, onboarded, applySession, clear, reloadUser],
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
