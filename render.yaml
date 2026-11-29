@@ -35,6 +35,9 @@ services:
         value: sandbox
       - key: REQUIRE_KYC
         value: "false"
+      # Numéros (vérifiés par SMS) qui reçoivent les droits administrateur
+      - key: ADMIN_PHONES
+        value: "+2290167343057"
       # À renseigner toi-même dans le tableau de bord Render :
       - key: SASPAY_SECRET_KEY
         sync: false

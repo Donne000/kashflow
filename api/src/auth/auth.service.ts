@@ -130,7 +130,22 @@ export class AuthService {
 
   // ---------- Jetons ----------
 
-  private async issueTokens(user: User) {
+  /**
+   * Droits administrateur pour les numéros listés dans ADMIN_PHONES (format +229…, séparés par des virgules).
+   * On se fonde sur le téléphone, vérifié par code SMS, et non sur l'e-mail (non vérifié).
+   */
+  private async ensureAdmin(user: User): Promise<User> {
+    const admins = (process.env.ADMIN_PHONES ?? '')
+      .split(',')
+      .map((p) => p.trim().replace(/[\s.-]/g, ''))
+      .filter(Boolean);
+    if (user.isAdmin || !user.phoneVerified || !admins.includes(user.phone)) return user;
+    const [u] = await this.db.update(users).set({ isAdmin: true }).where(eq(users.id, user.id)).returning();
+    return u;
+  }
+
+  private async issueTokens(input: User) {
+    const user = await this.ensureAdmin(input);
     const accessToken = this.jwt.sign({ sub: user.id });
     const refreshToken = randomBytes(48).toString('base64url');
     await this.db.insert(refreshTokens).values({
