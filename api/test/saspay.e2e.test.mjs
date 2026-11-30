@@ -78,7 +78,11 @@ test('SasPay : Mobile Money push → webhook signé → versement automatique �
   assert.equal((await webhook('transaction.success', data, { ts: Math.floor(Date.now() / 1000) - 600 })).status, 401);
   assert.equal((await call('GET', `/transfers/${t.body.id}`, null, tk)).body.status, 'AWAITING_PAYMENT');
 
-  // Webhook valide (envoyé deux fois) → payé → versement SasPay lancé
+  // Webhook valide (envoyé deux fois) → payé → versement SasPay lancé.
+  // Le serveur reconfirme le statut auprès de SasPay avant de créditer : un webhook seul ne suffit pas.
+  assert.equal((await webhook('transaction.success', data)).status, 200);
+  assert.equal((await call('GET', `/transfers/${t.body.id}`, null, tk)).body.status, 'AWAITING_PAYMENT', 'non confirmé par SasPay → ignoré');
+  await fetch(`${MOCK}/__set/${sp.resId}/SUCCESS`);
   assert.equal((await webhook('transaction.success', data)).status, 200);
   assert.equal((await webhook('transaction.success', data)).status, 200);
   await waitStatus(tk, t.body.id, 'PAYOUT_PENDING');
@@ -91,6 +95,7 @@ test('SasPay : Mobile Money push → webhook signé → versement automatique �
   );
 
   // Versement confirmé par webhook → livré
+  await fetch(`${MOCK}/__set/${po.resId}/SUCCESS`);
   assert.equal((await webhook('transaction.success', { id: po.resId, status: 'SUCCESS' })).status, 200);
   await waitStatus(tk, t.body.id, 'DELIVERED');
 });
@@ -121,6 +126,7 @@ test('SasPay : versement refusé → transfert échoué et remboursé', async ()
   const c = await call('POST', `/transfers/${t.body.id}/confirm`, { pin: '2580', fundingMethod: 'MOBILE_MONEY', payerPhone: '+2290146972565', payerOperator: 'MOOV' }, tk);
   const sp = await last('/payments/softpay/');
   assert.equal(sp.body.network, 'moov_bj');
+  await fetch(`${MOCK}/__set/${sp.resId}/SUCCESS`);
   await webhook('transaction.success', { id: sp.resId, status: 'SUCCESS' });
   await waitStatus(tk, t.body.id, 'PAYOUT_PENDING');
   const po = await last('/payouts/initialize/');

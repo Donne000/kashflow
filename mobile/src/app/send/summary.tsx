@@ -70,7 +70,7 @@ export default function Summary() {
           <KeyValue label="Paiement" value={FUNDING_LABEL[send.funding]} />
           <KeyValue
             label="Délai"
-            value={b.method === 'MOBILE_MONEY' ? 'Quelques minutes' : '1 à 2 jours ouvrés'}
+            value={b.method === 'MOBILE_MONEY' ? 'En général le jour même' : '1 à 2 jours ouvrés'}
             valueColor={colors.success}
           />
           <View style={{ height: 1, backgroundColor: colors.border, marginVertical: space.sm }} />

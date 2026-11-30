@@ -394,7 +394,17 @@ export class PaymentsService {
       return { received: true };
     }
     if (event.status === 'PENDING') return { received: true };
-    const ok = event.status === 'SUCCEEDED';
+    let ok = event.status === 'SUCCEEDED';
+    // Double contrôle : avant de créditer, on redemande le statut réel au prestataire.
+    // Même si le secret du webhook fuitait, un faux « paiement réussi » ne passerait pas.
+    if (ok && p.providerRef && this.provider.fetchStatus) {
+      const real = await this.provider.fetchStatus({ kind: p.kind, method: p.method, providerRef: p.providerRef }).catch(() => null);
+      if (!real || real.status === 'PENDING') {
+        this.logger.warn(`Webhook ${providerName} : succès annoncé pour ${p.id} mais non confirmé par le prestataire, ignoré`);
+        return { received: true };
+      }
+      ok = real.status === 'SUCCEEDED';
+    }
     if (p.kind === 'PAYOUT') await this.settlePayout(p.id, ok, event.reason, event.raw);
     else await this.settleCollection(p.id, ok, event.reason, event.raw);
     return { received: true };

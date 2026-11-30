@@ -43,6 +43,13 @@
       "when": 1796038011583,
       "tag": "0005_fees_world",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796044022427,
+      "tag": "0006_security_avatar",
+      "breakpoints": true
     }
   ]
 }

@@ -81,7 +81,7 @@ export default function Home() {
       >
         {/* En-tête */}
         <View style={styles.row}>
-          <Avatar initials={initials(user.firstName, user.lastName)} color={colors.primary} size={44} />
+          <Avatar initials={initials(user.firstName, user.lastName)} color={colors.primary} size={44} uri={user.avatar} />
           <View style={{ flex: 1, marginLeft: space.md }}>
             <Text style={[type.bodySmall, { color: colors.muted }]}>Bonjour,</Text>
             <Text style={[type.h3, { color: colors.text }]}>{user.firstName}</Text>

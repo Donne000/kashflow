@@ -32,6 +32,8 @@ export class AdminGuard implements CanActivate {
   constructor(@InjectDb() private readonly db: Db) {}
   async canActivate(ctx: ExecutionContext) {
     const req = ctx.switchToHttp().getRequest();
+    // Il faut une session admin (mot de passe + code e-mail) ET un compte toujours administrateur.
+    if (!req.user?.adm) throw new ForbiddenException('Accès réservé aux administrateurs');
     const [u] = await this.db.select({ isAdmin: users.isAdmin }).from(users).where(eq(users.id, req.user?.sub));
     if (!u?.isAdmin) throw new ForbiddenException('Accès réservé aux administrateurs');
     return true;
@@ -175,7 +177,7 @@ export class AdminController {
       ? or(ilike(users.email, `%${q}%`), ilike(users.phone, `%${q}%`), ilike(users.lastName, `%${q}%`), ilike(users.firstName, `%${q}%`))
       : undefined;
     const rows = await this.db.select().from(users).where(where).orderBy(desc(users.createdAt)).limit(100);
-    return rows.map(toPublicUser);
+    return rows.map((r) => ({ ...toPublicUser(r), avatar: undefined, hasAvatar: !!r.avatar }));
   }
 
   // ---------- Vérifications d'identité ----------

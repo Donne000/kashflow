@@ -9,6 +9,8 @@ import { JwtService } from '@nestjs/jwt';
 
 export interface AuthUser {
   sub: string;
+  /** Présent uniquement pour une session du tableau de bord admin (après code e-mail). */
+  adm?: boolean;
 }
 
 @Injectable()

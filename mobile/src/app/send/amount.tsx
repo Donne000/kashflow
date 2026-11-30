@@ -105,7 +105,7 @@ export default function Amount() {
         <KeyValue label="Frais de paiement (estimés)" value={quote ? eur(quote.processingFee) : '—'} />
         <KeyValue
           label="Délai estimé"
-          value={send.corridor?.instant ? 'Quelques minutes' : '1 à 2 jours ouvrés'}
+          value={send.corridor?.instant ? 'En général le jour même' : '1 à 2 jours ouvrés'}
           valueColor={colors.success}
         />
         <View style={{ height: 1, backgroundColor: colors.border, marginVertical: space.sm }} />

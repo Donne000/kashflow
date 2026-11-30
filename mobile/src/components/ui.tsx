@@ -1,20 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import React, { forwardRef, useState } from 'react';
-import {
-  ActivityIndicator,
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleProp,
-  StyleSheet,
-  Text,
-  TextInput,
-  TextInputProps,
-  View,
-  ViewStyle,
-} from 'react-native';
+import { ActivityIndicator, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleProp, StyleSheet, Text, TextInput, TextInputProps, View, ViewStyle } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, fonts, radius, space, type } from '../theme';
 
@@ -266,7 +253,10 @@ export function IconBadge({
   );
 }
 
-export function Avatar({ initials, color, size = 44 }: { initials: string; color: string; size?: number }) {
+export function Avatar({ initials, color, size = 44, uri }: { initials: string; color: string; size?: number; uri?: string | null }) {
+  if (uri) {
+    return <Image source={{ uri }} style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: colors.border }} accessibilityIgnoresInvertColors />;
+  }
   return (
     <View
       style={{

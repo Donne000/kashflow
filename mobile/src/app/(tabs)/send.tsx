@@ -10,11 +10,11 @@ import { currencyLabel, METHOD_LABEL } from '../../lib/format';
 import { useSend } from '../../lib/send';
 import { colors, radius, space, type } from '../../theme';
 
-/** Pays mis en avant : Afrique (Mobile Money instantané) puis Europe et Amérique du Nord. */
+/** Pays mis en avant : Afrique (Mobile Money) puis Europe et Amérique du Nord. */
 const POPULAR = ['BJ', 'CI', 'SN', 'TG', 'CM', 'BF', 'FR', 'BE', 'DE', 'IT', 'ES', 'GB', 'CH', 'US', 'CA'];
 
 const subtitle = (c: Corridor) =>
-  `${currencyLabel(c.currency)} · ${c.methods.map((m) => METHOD_LABEL[m]).join(', ')}${c.instant ? ' · en quelques minutes' : ' · 1 à 2 jours'}`;
+  `${currencyLabel(c.currency)} · ${c.methods.map((m) => METHOD_LABEL[m]).join(', ')}${c.instant ? ' · en général le jour même' : ' · 1 à 2 jours ouvrés'}`;
 
 /** 05 — Choisir le pays (Étape 1 sur 5) : tous les pays du monde. */
 export default function ChooseCountry() {

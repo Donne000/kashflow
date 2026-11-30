@@ -27,10 +27,10 @@ const PIN_MAX_ATTEMPTS = 5;
 const PIN_LOCK_MS = 15 * 60 * 1000;
 const DUMMY_HASH = bcrypt.hashSync('kashflow-dummy', BCRYPT_COST);
 
-export type PublicUser = Omit<User, 'passwordHash' | 'pinHash' | 'pinFailedAttempts' | 'pinLockedUntil'> & { hasPin: boolean };
+export type PublicUser = Omit<User, 'passwordHash' | 'pinHash' | 'pinFailedAttempts' | 'pinLockedUntil' | 'loginFailedAttempts' | 'loginLockedUntil'> & { hasPin: boolean };
 
 export function toPublicUser(u: User): PublicUser {
-  const { passwordHash, pinHash, pinFailedAttempts, pinLockedUntil, ...rest } = u;
+  const { passwordHash, pinHash, pinFailedAttempts, pinLockedUntil, loginFailedAttempts, loginLockedUntil, ...rest } = u;
   return { ...rest, hasPin: !!pinHash };
 }
 
@@ -43,6 +43,10 @@ export function otpChannel(): 'email' | 'sms' {
 export function maskPhone(phone: string): string {
   return `${phone.slice(0, 4)} •• •• ${phone.slice(-4, -2)} ${phone.slice(-2)}`;
 }
+
+const LOGIN_MAX_ATTEMPTS = 10;
+const LOGIN_LOCK_MS = 15 * 60_000;
+const ADMIN_REFRESH_TTL_MS = 12 * 3600_000;
 
 function normalizeIdentifier(identifier: string) {
   const id = identifier.trim();
@@ -108,19 +112,25 @@ export class AuthService {
         expiresAt: new Date(Date.now() + OTP_TTL_MS),
       });
     });
-    if (otpChannel() === 'sms') {
+    if (otpChannel() === 'sms' && purpose !== 'ADMIN_LOGIN') {
       await this.sms.send(user.phone, `KASHFLOW : votre code est ${code}. Il expire dans 10 minutes.`);
       return;
     }
     const intro =
       purpose === 'RESET_PASSWORD'
         ? 'Voici votre code pour choisir un nouveau mot de passe KASHFLOW :'
-        : 'Bienvenue sur KASHFLOW ! Voici votre code pour activer votre compte :';
+        : purpose === 'ADMIN_LOGIN'
+          ? "Quelqu'un (vous, normalement) se connecte au tableau de bord administrateur KASHFLOW. Voici le code :"
+          : 'Bienvenue sur KASHFLOW ! Voici votre code pour activer votre compte :';
     const { html, text } = codeEmail(user.firstName, intro, code);
     try {
       await this.email.send(
         { email: user.email, name: `${user.firstName} ${user.lastName}` },
-        purpose === 'RESET_PASSWORD' ? `${code} — votre code de réinitialisation KASHFLOW` : `${code} — votre code de vérification KASHFLOW`,
+        purpose === 'RESET_PASSWORD'
+        ? `${code} — votre code de réinitialisation KASHFLOW`
+        : purpose === 'ADMIN_LOGIN'
+          ? `${code} — connexion administrateur KASHFLOW`
+          : `${code} — votre code de vérification KASHFLOW`,
         html,
         text,
       );
@@ -181,14 +191,17 @@ export class AuthService {
     return u;
   }
 
-  private async issueTokens(input: User) {
+  private async issueTokens(input: User, admin = false) {
     const user = await this.ensureAdmin(input);
-    const accessToken = this.jwt.sign({ sub: user.id });
+    const isAdminSession = admin && user.isAdmin;
+    const accessToken = this.jwt.sign(isAdminSession ? { sub: user.id, adm: true } : { sub: user.id });
     const refreshToken = randomBytes(48).toString('base64url');
     await this.db.insert(refreshTokens).values({
       userId: user.id,
       tokenHash: this.hmac(refreshToken),
-      expiresAt: new Date(Date.now() + REFRESH_TTL_MS),
+      admin: isAdminSession,
+      // Une session admin dure au plus 12 h ; une session de l'app 30 jours.
+      expiresAt: new Date(Date.now() + (isAdminSession ? ADMIN_REFRESH_TTL_MS : REFRESH_TTL_MS)),
     });
     return { accessToken, refreshToken, user: toPublicUser(user) };
   }
@@ -248,11 +261,41 @@ export class AuthService {
     return this.destination(user);
   }
 
-  async login(identifier: string, password: string) {
+  /**
+   * Vérifie le mot de passe avec verrou anti force brute :
+   * 10 échecs d'affilée → compte bloqué 15 minutes (même si l'attaquant change d'adresse IP).
+   */
+  private async checkPassword(identifier: string, password: string): Promise<User> {
     const user = await this.findByIdentifier(identifier);
+    if (user?.loginLockedUntil && user.loginLockedUntil > new Date()) {
+      const min = Math.ceil((user.loginLockedUntil.getTime() - Date.now()) / 60_000);
+      throw new HttpException(`Trop de tentatives. Réessayez dans ${min} min ou réinitialisez votre mot de passe.`, HttpStatus.TOO_MANY_REQUESTS);
+    }
     // On compare toujours un hash pour ne pas révéler (par le temps de réponse) si le compte existe.
     const ok = await bcrypt.compare(password, user?.passwordHash ?? DUMMY_HASH);
-    if (!user || !ok) throw new UnauthorizedException('Identifiants incorrects');
+    if (!user || !ok) {
+      if (user) {
+        const attempts = user.loginFailedAttempts + 1;
+        await this.db
+          .update(users)
+          .set(
+            attempts >= LOGIN_MAX_ATTEMPTS
+              ? { loginFailedAttempts: 0, loginLockedUntil: new Date(Date.now() + LOGIN_LOCK_MS) }
+              : { loginFailedAttempts: attempts },
+          )
+          .where(eq(users.id, user.id));
+        if (attempts >= LOGIN_MAX_ATTEMPTS) this.logger.warn(`Compte ${user.id} bloqué 15 min après ${attempts} mots de passe erronés`);
+      }
+      throw new UnauthorizedException('Identifiants incorrects');
+    }
+    if (user.loginFailedAttempts || user.loginLockedUntil) {
+      await this.db.update(users).set({ loginFailedAttempts: 0, loginLockedUntil: null }).where(eq(users.id, user.id));
+    }
+    return user;
+  }
+
+  async login(identifier: string, password: string) {
+    const user = await this.checkPassword(identifier, password);
     if (!user.phoneVerified) {
       await this.issueOtp(user, 'VERIFY_PHONE').catch(() => undefined);
       return {
@@ -262,6 +305,27 @@ export class AuthService {
       };
     }
     return { status: 'OK' as const, ...(await this.issueTokens(user)) };
+  }
+
+  // ---------- Tableau de bord admin : mot de passe + code e-mail ----------
+
+  /** Étape 1 : mot de passe d'un compte administrateur → code à 6 chiffres envoyé par e-mail. */
+  async adminLogin(identifier: string, password: string) {
+    const user = await this.checkPassword(identifier, password);
+    // Réponse volontairement vague : ne révèle pas quels comptes sont administrateurs.
+    if (!user.isAdmin || !user.phoneVerified) throw new UnauthorizedException('Identifiants incorrects');
+    await this.issueOtp(user, 'ADMIN_LOGIN');
+    this.logger.log(`Connexion admin demandée pour ${user.id}`);
+    return { status: 'CODE_SENT' as const, userId: user.id, destinationMasked: maskEmail(user.email) };
+  }
+
+  /** Étape 2 : code reçu par e-mail → session admin (jetons marqués admin). */
+  async adminVerify(userId: string, code: string) {
+    const user = await this.findUserById(userId);
+    if (!user || !user.isAdmin) throw new UnauthorizedException('Code incorrect');
+    await this.consumeOtp(userId, 'ADMIN_LOGIN', code);
+    this.logger.log(`Session admin ouverte pour ${user.id}`);
+    return this.issueTokens(user, true);
   }
 
   async forgotPassword(identifier: string) {
@@ -298,10 +362,18 @@ export class AuthService {
           sql`${refreshTokens.expiresAt} > now()`,
         ),
       )
-      .returning({ userId: refreshTokens.userId });
+      .returning({ userId: refreshTokens.userId, admin: refreshTokens.admin, expiresAt: refreshTokens.expiresAt });
     if (!revoked) throw new UnauthorizedException('Session expirée');
     const user = await this.findUserById(revoked.userId);
     if (!user) throw new UnauthorizedException('Session expirée');
+    if (revoked.admin) {
+      // Une session admin ne se prolonge pas au-delà de sa durée initiale.
+      if (!user.isAdmin) throw new UnauthorizedException('Session expirée');
+      const accessToken = this.jwt.sign({ sub: user.id, adm: true });
+      const next = randomBytes(48).toString('base64url');
+      await this.db.insert(refreshTokens).values({ userId: user.id, tokenHash: this.hmac(next), admin: true, expiresAt: revoked.expiresAt });
+      return { accessToken, refreshToken: next, user: toPublicUser(user) };
+    }
     return this.issueTokens(user);
   }
 

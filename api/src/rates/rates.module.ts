@@ -228,7 +228,7 @@ export class QuoteService {
       processingFee: q.processingCents / 100,
       totalDebited: q.totalCents / 100,
       funding: q.funding,
-      estimatedDelivery: 'Quelques minutes',
+      estimatedDelivery: 'En général le jour même (Mobile Money), 1 à 2 jours ouvrés (virement)',
       limits: { min: MIN_CENTS / 100, max: MAX_CENTS / 100 },
     };
   }

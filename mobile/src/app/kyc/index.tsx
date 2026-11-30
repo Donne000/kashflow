@@ -51,7 +51,7 @@ export default function KycIntro() {
       </View>
       <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 6, alignItems: 'center' }}>
         <Ionicons name="lock-closed" size={12} color={colors.muted} />
-        <Text style={[type.bodySmall, { color: colors.muted }]}>Vos données sont chiffrées et protégées.</Text>
+        <Text style={[type.bodySmall, { color: colors.muted }]}>Vos documents sont transmis de façon sécurisée et servent uniquement à vérifier votre identité.</Text>
       </View>
     </Screen>
   );

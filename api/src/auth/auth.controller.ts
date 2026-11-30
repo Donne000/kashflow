@@ -45,6 +45,20 @@ export class AuthController {
     return this.auth.login(dto.identifier, dto.password);
   }
 
+  @Post('admin/login')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  adminLogin(@Body() dto: LoginDto) {
+    return this.auth.adminLogin(dto.identifier, dto.password);
+  }
+
+  @Post('admin/verify')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  adminVerify(@Body() dto: VerifyPhoneDto) {
+    return this.auth.adminVerify(dto.userId, dto.code);
+  }
+
   @Post('forgot-password')
   @HttpCode(200)
   @Throttle({ default: { limit: 3, ttl: 60_000 } })

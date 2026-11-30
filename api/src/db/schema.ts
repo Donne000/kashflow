@@ -13,7 +13,7 @@ import {
 } from 'drizzle-orm/pg-core';
 
 export const kycStatus = pgEnum('kyc_status', ['NONE', 'PENDING', 'VERIFIED', 'REJECTED']);
-export const otpPurpose = pgEnum('otp_purpose', ['VERIFY_PHONE', 'RESET_PASSWORD']);
+export const otpPurpose = pgEnum('otp_purpose', ['VERIFY_PHONE', 'RESET_PASSWORD', 'ADMIN_LOGIN']);
 
 export const users = pgTable('users', {
   id: text('id').primaryKey().$defaultFn(createId),
@@ -27,6 +27,11 @@ export const users = pgTable('users', {
   pinHash: text('pin_hash'),
   pinFailedAttempts: integer('pin_failed_attempts').notNull().default(0),
   pinLockedUntil: timestamp('pin_locked_until', { withTimezone: true }),
+  /** Anti force brute sur le mot de passe */
+  loginFailedAttempts: integer('login_failed_attempts').notNull().default(0),
+  loginLockedUntil: timestamp('login_locked_until', { withTimezone: true }),
+  /** Photo de profil (data URL JPEG, ~512 px) */
+  avatar: text('avatar'),
   phoneVerified: boolean('phone_verified').notNull().default(false),
   kycStatus: kycStatus('kyc_status').notNull().default('NONE'),
   isAdmin: boolean('is_admin').notNull().default(false),
@@ -60,6 +65,8 @@ export const refreshTokens = pgTable('refresh_tokens', {
     .notNull()
     .references(() => users.id, { onDelete: 'cascade' }),
   tokenHash: text('token_hash').notNull().unique(),
+  /** Session du tableau de bord admin (ouverte après le code e-mail) */
+  admin: boolean('admin').notNull().default(false),
   expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
   revokedAt: timestamp('revoked_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),

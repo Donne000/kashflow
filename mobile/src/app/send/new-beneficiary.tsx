@@ -12,7 +12,7 @@ import { useSend } from '../../lib/send';
 import { colors, radius, space, type } from '../../theme';
 
 const METHODS: { id: PayoutMethod; title: string; sub: string; delay: string; icon: keyof typeof Ionicons.glyphMap }[] = [
-  { id: 'MOBILE_MONEY', title: 'Mobile Money', sub: 'Sur son compte Mobile Money', delay: 'Quelques minutes', icon: 'phone-portrait-outline' },
+  { id: 'MOBILE_MONEY', title: 'Mobile Money', sub: 'Sur son compte Mobile Money', delay: 'En général le jour même', icon: 'phone-portrait-outline' },
   { id: 'BANK', title: 'Virement bancaire', sub: 'Sur son compte en banque (IBAN)', delay: '1 à 2 jours ouvrés', icon: 'business-outline' },
   { id: 'CASH', title: 'Retrait en espèces', sub: 'Dans une agence partenaire', delay: 'Le jour même', icon: 'cash-outline' },
 ];

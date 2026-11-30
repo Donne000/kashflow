@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { api, API_URL, hasSession, setSession, type Me, type Stats } from './api';
+import { api, hasSession, setSession, type Me, type Stats } from './api';
 import { Earnings, Kyc, Overview, Transfers, Users } from './pages';
 import { Logo } from './ui';
 
@@ -15,21 +15,35 @@ type PageId = (typeof PAGES)[number]['id'];
 function Login({ onLogged }: { onLogged: (me: Me) => void }) {
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
+  const [step, setStep] = useState<{ userId: string; to: string } | null>(null);
+  const [code, setCode] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
+  // Étape 1 : mot de passe → un code est envoyé par e-mail
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setBusy(true);
     try {
-      const r = await api<any>('/auth/login', { body: { identifier, password } });
-      if (r.status !== 'OK') throw new Error("Vérifiez d'abord votre numéro dans l'application mobile.");
+      const r = await api<any>('/auth/admin/login', { body: { identifier, password } });
+      setPassword('');
+      setStep({ userId: r.userId, to: r.destinationMasked });
+    } catch (err: any) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // Étape 2 : code reçu par e-mail → session admin
+  const verify = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setBusy(true);
+    try {
+      const r = await api<any>('/auth/admin/verify', { body: { userId: step!.userId, code } });
       setSession({ accessToken: r.accessToken, refreshToken: r.refreshToken });
-      if (!r.user.isAdmin) {
-        setSession(null);
-        throw new Error("Ce compte n'a pas les droits administrateur.");
-      }
       onLogged(r.user);
     } catch (err: any) {
       setError(err.message);
@@ -38,18 +52,54 @@ function Login({ onLogged }: { onLogged: (me: Me) => void }) {
     }
   };
 
+  const header = (
+    <div className="row">
+      <Logo size={40} />
+      <div>
+        <h1 style={{ fontSize: 22 }}>KASHFLOW</h1>
+        <div className="muted" style={{ fontSize: 13 }}>
+          Administration
+        </div>
+      </div>
+    </div>
+  );
+
+  if (step) {
+    return (
+      <div className="login">
+        <form className="box" onSubmit={verify}>
+          {header}
+          <div className="muted" style={{ fontSize: 14 }}>
+            Un code à 6 chiffres vient d'être envoyé à <b>{step.to}</b>. Il expire dans 10 minutes.
+          </div>
+          <div className="field">
+            <label htmlFor="code">Code de connexion</label>
+            <input
+              id="code"
+              className="input"
+              value={code}
+              onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              autoFocus
+            />
+          </div>
+          {error ? <div className="error">{error}</div> : null}
+          <button className="btn" disabled={busy || code.length !== 6}>
+            {busy ? 'Vérification…' : 'Valider'}
+          </button>
+          <button type="button" className="btn secondary" onClick={() => { setStep(null); setCode(''); setError(null); }}>
+            Retour
+          </button>
+        </form>
+      </div>
+    );
+  }
+
   return (
     <div className="login">
       <form className="box" onSubmit={submit}>
-        <div className="row">
-          <Logo size={40} />
-          <div>
-            <h1 style={{ fontSize: 22 }}>KASHFLOW</h1>
-            <div className="muted" style={{ fontSize: 13 }}>
-              Administration
-            </div>
-          </div>
-        </div>
+        {header}
         <div className="field">
           <label htmlFor="id">E-mail ou téléphone</label>
           <input id="id" className="input" value={identifier} onChange={(e) => setIdentifier(e.target.value)} autoComplete="username" />
@@ -60,10 +110,10 @@ function Login({ onLogged }: { onLogged: (me: Me) => void }) {
         </div>
         {error ? <div className="error">{error}</div> : null}
         <button className="btn" disabled={busy || !identifier || !password}>
-          {busy ? 'Connexion…' : 'Se connecter'}
+          {busy ? 'Connexion…' : 'Continuer'}
         </button>
         <div className="muted" style={{ fontSize: 12 }}>
-          Accès réservé aux comptes administrateurs KASHFLOW. API : {API_URL.replace(/^https?:\/\//, '')}
+          Accès réservé aux administrateurs KASHFLOW. Un code de confirmation est envoyé par e-mail à chaque connexion.
         </div>
       </form>
     </div>

@@ -38,6 +38,21 @@ test('KYC, décision admin, versement manuel, notifications', async () => {
 
   // Un utilisateur normal n'accède pas à l'admin
   assert.equal((await call('GET', '/admin/stats', null, u.token)).status, 403);
+  // Un admin connecté depuis l'app (sans code e-mail) non plus : il faut une session admin
+  assert.equal((await call('GET', '/admin/stats', null, admin.token)).status, 403, 'jeton app refusé');
+  // Connexion admin : mot de passe puis code e-mail
+  assert.equal((await call('POST', '/auth/admin/login', { identifier: u.email, password: 'Kashflow2026' })).status, 401, 'non-admin refusé');
+  const al = await call('POST', '/auth/admin/login', { identifier: admin.email, password: 'Kashflow2026' });
+  assert.equal(al.body.status, 'CODE_SENT', JSON.stringify(al.body));
+  await sleep(200);
+  const acode = [...readFileSync(LOG, 'utf8').matchAll(new RegExp(`E-mail vers ${admin.email.replace(/[.+]/g, (c) => '\\' + c)} : .*?administrateur.*?Code : (\\d{6})`, 'g'))].at(-1)[1];
+  assert.equal((await call('POST', '/auth/admin/verify', { userId: al.body.userId, code: '000000' === acode ? '111111' : '000000' })).status, 400);
+  const av = await call('POST', '/auth/admin/verify', { userId: al.body.userId, code: acode });
+  assert.equal(av.status, 200, JSON.stringify(av.body));
+  admin.token = av.body.accessToken;
+  // La session admin se renouvelle en restant admin
+  const ar = await call('POST', '/auth/refresh', { refreshToken: av.body.refreshToken });
+  assert.equal((await call('GET', '/admin/stats', null, ar.body.accessToken)).status, 200, 'refresh admin');
 
   // --- KYC ---
   const base = { legalLastName: 'DIOP', firstNames: 'Awa', birthDate: '1995-04-12', nationality: 'Sénégalaise', address: '12 rue des Lilas', postalCode: '69003', city: 'Lyon', docType: 'ID_CARD', frontImage: IMG, selfieImage: IMG };

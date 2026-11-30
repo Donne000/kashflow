@@ -88,3 +88,41 @@ test('parcours complet', async () => {
   assert.equal(q.body.commission, 2.5);
   assert.equal((await call('GET', '/quote?amount=5')).status, 400);
 });
+
+test('sécurité : verrou mot de passe, photo de profil, en-têtes, corps trop gros', async () => {
+  const rnd = Math.floor(Math.random() * 1e8).toString().padStart(8, '0');
+  const em = `lock${rnd}@kashflow.dev`;
+  const reg = await call('POST', '/auth/register', { firstName: 'Léa', lastName: 'Test', email: em, phone: `+3365${rnd}`, country: 'FR', password: 'Kashflow2026' });
+  await sleep(200);
+  const code = [...readFileSync(LOG, 'utf8').matchAll(new RegExp(`E-mail vers ${em.replace(/[.+]/g, (c) => '\\' + c)} : .*?Code : (\\d{6})`, 'g'))].at(-1)[1];
+  const v = await call('POST', '/auth/verify-phone', { userId: reg.body.userId, code });
+  const tk = v.body.accessToken;
+  assert.equal(v.body.user.loginFailedAttempts, undefined, 'champs sensibles masqués');
+
+  // Photo de profil
+  const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+  const fake = 'data:image/png;base64,' + Buffer.from('<script>alert(1)</script>').toString('base64');
+  assert.equal((await call('PUT', '/me/avatar', { image: fake }, tk)).status, 400, 'faux fichier image refusé');
+  assert.equal((await call('PUT', '/me/avatar', { image: 'javascript:alert(1)' }, tk)).status, 400);
+  const up = await call('PUT', '/me/avatar', { image: PNG }, tk);
+  assert.equal(up.status, 200, JSON.stringify(up.body));
+  assert.equal(up.body.avatar, PNG);
+  assert.equal((await call('DELETE', '/me/avatar', null, tk)).body.avatar, null);
+
+  // 10 mauvais mots de passe → compte bloqué, même avec le bon mot de passe ensuite
+  for (let i = 0; i < 10; i++) await call('POST', '/auth/login', { identifier: em, password: 'Mauvais123' });
+  const blocked = await call('POST', '/auth/login', { identifier: em, password: 'Kashflow2026' });
+  assert.equal(blocked.status, 429, JSON.stringify(blocked.body));
+
+  // En-têtes de sécurité et corps trop gros
+  const h = await fetch(API + '/health');
+  assert.equal(h.headers.get('x-powered-by'), null);
+  assert.ok(h.headers.get('strict-transport-security'));
+  assert.equal(h.headers.get('x-frame-options'), 'SAMEORIGIN');
+  const big = await fetch(API + '/auth/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ identifier: 'x'.repeat(200_000), password: 'y' }) });
+  assert.equal(big.status, 413);
+  // CORS : un site inconnu n'est pas autorisé
+  const c = await fetch(API + '/health', { headers: { origin: 'https://site-pirate.example' } });
+  assert.equal(c.headers.get('access-control-allow-origin'), null);
+});
+

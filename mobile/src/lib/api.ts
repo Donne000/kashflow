@@ -25,6 +25,8 @@ export type User = {
   phoneVerified: boolean;
   kycStatus: 'NONE' | 'PENDING' | 'VERIFIED' | 'REJECTED';
   hasPin: boolean;
+  /** Photo de profil (data URL) */
+  avatar?: string | null;
 };
 
 export type Session = { accessToken: string; refreshToken: string; user: User };
@@ -114,6 +116,8 @@ export const AuthApi = {
   me: () => api<User>('/me', { auth: true }),
   setPin: (pin: string) => api<{ ok: true }>('/auth/pin', { body: { pin }, auth: true }),
   verifyPin: (pin: string) => api<{ ok: true }>('/auth/pin/verify', { body: { pin }, auth: true }),
+  setAvatar: (image: string) => api<User>('/me/avatar', { method: 'PUT', body: { image }, auth: true }),
+  deleteAvatar: () => api<User>('/me/avatar', { method: 'DELETE', auth: true }),
 };
 
 export const RatesApi = {

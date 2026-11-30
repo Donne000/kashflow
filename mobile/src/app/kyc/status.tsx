@@ -83,7 +83,7 @@ export default function KycStatus() {
         <IconBadge name="time-outline" color={colors.accent} halo={colors.warningSoft} size={110} />
         <Text style={[type.h2, styles.center, { marginTop: space.md }]}>Vérification en cours</Text>
         <Text style={[type.body, styles.center, { color: colors.muted }]}>
-          Nous vérifions vos documents.{'\n'}Vous serez notifié d'ici quelques minutes.
+          Nous vérifions vos documents.{'\n'}Vous serez notifié dès que votre dossier sera examiné (en général sous 24 h).
         </Text>
       </View>
       <Panel style={{ gap: space.md }}>

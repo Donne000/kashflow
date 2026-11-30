@@ -8,6 +8,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
+import { looksLikeImage } from '../common/image';
 import { Transform } from 'class-transformer';
 import { IsIn, IsISO31661Alpha2, IsNotEmpty, IsOptional, IsString, Matches, MaxLength } from 'class-validator';
 import { desc, eq } from 'drizzle-orm';
@@ -70,6 +71,9 @@ export class KycController {
     const a = age(dto.birthDate);
     if (a < 18 || a > 120) throw new BadRequestException('Il faut avoir au moins 18 ans pour utiliser KASHFLOW');
     if (dto.docType !== 'PASSPORT' && !dto.backImage) throw new BadRequestException('Le verso du document est requis');
+    for (const img of [dto.frontImage, dto.backImage, dto.selfieImage]) {
+      if (img && !looksLikeImage(img)) throw new BadRequestException("Une des photos n'est pas une image valide");
+    }
 
     await this.db.transaction(async (tx) => {
       await tx.insert(kycSubmissions).values({ userId: u.sub, ...dto, postalCode: dto.postalCode ?? '', backImage: dto.backImage ?? null });
