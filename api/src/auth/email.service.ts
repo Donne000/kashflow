@@ -22,7 +22,7 @@ export class EmailService {
       method: 'POST',
       headers: { 'api-key': key, 'content-type': 'application/json', accept: 'application/json' },
       body: JSON.stringify({
-        sender: { name: process.env.EMAIL_FROM_NAME || 'KASHFLOW', email: process.env.EMAIL_FROM || 'contact@blessmaxdigital.com' },
+        sender: { name: process.env.EMAIL_FROM_NAME || 'KASHFLOW', email: process.env.EMAIL_FROM || "" },
         to: [{ email: to.email, ...(to.name ? { name: to.name } : {}) }],
         subject,
         htmlContent: html,
@@ -58,7 +58,7 @@ export function codeEmail(firstName: string, intro: string, code: string) {
 <div style="font-size:34px;font-weight:bold;letter-spacing:10px;text-align:center;background:#F5F6F2;border-radius:12px;padding:18px 0;color:#0F3D3E">${code}</div>
 <p style="margin:20px 0 0;font-size:13px;line-height:1.5;color:#5E6B6C">Ce code expire dans 10 minutes. Ne le communiquez à personne, même à un conseiller KASHFLOW.<br>Si vous n'êtes pas à l'origine de cette demande, ignorez cet e-mail.</p>
 </td></tr>
-<tr><td style="padding:16px 28px;border-top:1px solid #E2E6E1;font-size:12px;color:#5E6B6C">KASHFLOW · Blessmax Digital · contact@blessmaxdigital.com</td></tr>
+<tr><td style="padding:16px 28px;border-top:1px solid #E2E6E1;font-size:12px;color:#5E6B6C">KASHFLOW · Transferts d’argent simples et sécurisés</td></tr>
 </table></td></tr></table></body></html>`;
   const text = `Bonjour ${firstName}, ${intro} Code : ${code}. Il expire dans 10 minutes. Ne le communiquez à personne.`;
   return { html, text };
