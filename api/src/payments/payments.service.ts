@@ -63,6 +63,10 @@ export class PaymentsService {
     private readonly notifier: NotificationsService,
   ) {
     const name = process.env.PAYMENT_PROVIDER || 'sandbox';
+    // Garde-fou : en production, le mode simulé permettrait de « payer » sans argent réel.
+    if (name === 'sandbox' && process.env.NODE_ENV === 'production' && process.env.ALLOW_SANDBOX !== 'true') {
+      throw new Error('PAYMENT_PROVIDER=sandbox refusé en production (paiements simulés). Mettre PAYMENT_PROVIDER=saspay.');
+    }
     if (name === 'saspay') this.provider = new SaspayProvider(`${this.publicApiUrl}/payment-return`);
     else if (name === 'ikeepay') this.provider = new IkeepayProvider(this.publicApiUrl);
     else if (name === 'sandbox') {

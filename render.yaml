@@ -31,8 +31,12 @@ services:
         generateValue: true
       - key: SMS_PROVIDER
         value: console
+      # Paiements réels via SasPay (ne jamais remettre « sandbox » ici : Render réapplique ce fichier à chaque modification).
       - key: PAYMENT_PROVIDER
-        value: sandbox
+        value: saspay
+      # Versements automatiques désactivés : la liste blanche d'IP de SasPay ne fonctionne pas avec Render (versements à la main).
+      - key: SASPAY_PAYOUTS_ENABLED
+        value: "false"
       - key: REQUIRE_KYC
         value: "false"
       # Numéros (vérifiés par SMS) qui reçoivent les droits administrateur
