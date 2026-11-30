@@ -1,4 +1,5 @@
 import {
+  Logger,
   BadRequestException,
   ConflictException,
   HttpException,
@@ -52,6 +53,7 @@ function normalizeIdentifier(identifier: string) {
 
 @Injectable()
 export class AuthService {
+  private readonly logger = new Logger('Auth');
   constructor(
     @InjectDb() private readonly db: Db,
     private readonly jwt: JwtService,
@@ -115,12 +117,17 @@ export class AuthService {
         ? 'Voici votre code pour choisir un nouveau mot de passe KASHFLOW :'
         : 'Bienvenue sur KASHFLOW ! Voici votre code pour activer votre compte :';
     const { html, text } = codeEmail(user.firstName, intro, code);
-    await this.email.send(
-      { email: user.email, name: `${user.firstName} ${user.lastName}` },
-      purpose === 'RESET_PASSWORD' ? `${code} — votre code de réinitialisation KASHFLOW` : `${code} — votre code de vérification KASHFLOW`,
-      html,
-      text,
-    );
+    try {
+      await this.email.send(
+        { email: user.email, name: `${user.firstName} ${user.lastName}` },
+        purpose === 'RESET_PASSWORD' ? `${code} — votre code de réinitialisation KASHFLOW` : `${code} — votre code de vérification KASHFLOW`,
+        html,
+        text,
+      );
+    } catch (e: any) {
+      // Secours : l'inscription ne doit pas bloquer si l'e-mail échoue ; l'admin retrouve le code dans les journaux.
+      this.logger.error(`[SECOURS] E-mail non envoyé à ${user.email} (${e?.message}) — code ${code}`);
+    }
   }
 
   /** Où le code a été envoyé, masqué (« ma••••@gmail.com » ou « +229 •• •• 30 57 »). */
