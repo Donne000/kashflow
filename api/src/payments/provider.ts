@@ -19,7 +19,7 @@ export interface CollectionRequest {
 }
 
 export interface StatusQuery {
-  kind: 'TRANSFER' | 'WALLET_TOPUP' | 'PAYOUT';
+  kind: 'TRANSFER' | 'WALLET_TOPUP' | 'PAYOUT' | 'PAYMENT_REQUEST';
   method: string;
   providerRef: string;
 }

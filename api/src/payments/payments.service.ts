@@ -8,7 +8,7 @@ import {
 } from '@nestjs/common';
 import { and, eq, sql } from 'drizzle-orm';
 import { Db, InjectDb } from '../db/db.module';
-import { Payment, payments, transfers, users, walletEntries } from '../db/schema';
+import { Payment, paymentRequests, payments, transfers, users, walletEntries } from '../db/schema';
 import { NotificationsService } from '../notifications/notifications.module';
 import { countryFromPhone, eurCentsToXof, MOBILE_MONEY } from '../rates/rates.module';
 import { IkeepayProvider } from './ikeepay.provider';
@@ -26,8 +26,12 @@ function minorUnits(amount: string | number, currency: string) {
 
 export type CollectionInput = {
   userId: string;
-  kind: 'TRANSFER' | 'WALLET_TOPUP';
+  kind: 'TRANSFER' | 'WALLET_TOPUP' | 'PAYMENT_REQUEST';
   transferId?: string;
+  /** Lien de paiement : userId est alors le vendeur, le payeur n'a pas de compte. */
+  requestId?: string;
+  /** Coordonnées transmises au prestataire (par défaut celles de l'utilisateur). */
+  customer?: { firstName: string; lastName: string; email: string; phone: string };
   amountCents: number; // toujours exprimé en centimes d'euro
   method: CollectionMethod;
   phone?: string;
@@ -48,7 +52,7 @@ export type CollectionInput = {
 export class PaymentsService {
   private readonly logger = new Logger('Payments');
   readonly provider: PaymentProvider;
-  private readonly publicApiUrl = (
+  readonly publicApiUrl = (
     process.env.PUBLIC_API_URL ||
     // Render fournit l'adresse publique du service automatiquement.
     (process.env.RENDER_EXTERNAL_URL ? `${process.env.RENDER_EXTERNAL_URL}/v1` : 'http://localhost:3000/v1')
@@ -110,6 +114,7 @@ export class PaymentsService {
       .values({
         userId: input.userId,
         transferId: input.transferId,
+        requestId: input.requestId,
         kind: input.kind,
         provider: this.provider.name,
         method: input.method,
@@ -127,7 +132,7 @@ export class PaymentsService {
         method: input.method,
         phone: input.phone,
         operator: input.operator,
-        customer: { firstName: user.firstName, lastName: user.lastName, email: user.email, phone: user.phone },
+        customer: input.customer ?? { firstName: user.firstName, lastName: user.lastName, email: user.email, phone: user.phone },
         description: input.description,
       });
       const [updated] = await this.db
@@ -205,9 +210,25 @@ export class PaymentsService {
         .update(payments)
         .set({ status: ok ? 'SUCCEEDED' : 'FAILED', failureReason: ok ? null : reason ?? 'Paiement refusé', ...(raw ? { raw } : {}) })
         .where(eq(payments.id, p.id));
+      if (!ok && p.kind === 'PAYMENT_REQUEST') return; // le client du vendeur peut réessayer depuis la page
       if (!ok) {
         notice = [p.userId, p.kind === 'WALLET_TOPUP' ? 'WALLET' : 'TRANSFER', 'Paiement refusé', reason ?? 'Votre paiement n’a pas abouti. Vous pouvez réessayer.', p.transferId ?? undefined];
         return; // le transfert reste en attente : l'utilisateur peut réessayer
+      }
+
+      if (p.kind === 'PAYMENT_REQUEST') {
+        const [r] = await tx.select().from(paymentRequests).where(eq(paymentRequests.id, p.requestId!)).for('update');
+        if (r.status === 'OPEN') {
+          await tx.update(paymentRequests).set({ status: 'PAID', paidAt: new Date() }).where(eq(paymentRequests.id, r.id));
+        }
+        // Même si le lien était déjà payé ou annulé, l'argent reçu revient au vendeur (rien ne se perd).
+        await tx
+          .insert(walletEntries)
+          .values({ userId: r.merchantId, amountCents: r.amountCents - r.commissionCents, type: 'SALE', sourceId: p.id })
+          .onConflictDoNothing();
+        const net = ((r.amountCents - r.commissionCents) / 100).toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' });
+        notice = [r.merchantId, 'WALLET', 'Paiement reçu 💰', `${r.payerName ?? 'Votre client'} a payé « ${r.description} ». ${net} ajoutés à votre solde.`];
+        return;
       }
 
       if (p.kind === 'WALLET_TOPUP') {

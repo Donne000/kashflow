@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, hasSession, setSession, type Me, type Stats } from './api';
-import { Earnings, Kyc, Overview, Transfers, Users } from './pages';
+import { Earnings, Kyc, Overview, Transfers, Users, Withdrawals } from './pages';
 import { Logo } from './ui';
 
 const PAGES = [
   { id: 'overview', label: "Vue d'ensemble", title: "Vue d'ensemble", sub: 'Activité des 30 derniers jours' },
   { id: 'kyc', label: 'Identités', title: "Vérifications d'identité", sub: 'Examinez les pièces et le selfie avant de valider' },
   { id: 'transfers', label: 'Transferts', title: 'Transferts', sub: 'Suivi des envois et versements manuels' },
+  { id: 'withdrawals', label: 'Vendeurs & retraits', title: 'Vendeurs & retraits', sub: 'Retraits Mobile Money à verser et ventes par lien de paiement' },
   { id: 'users', label: 'Utilisateurs', title: 'Utilisateurs', sub: 'Comptes inscrits' },
   { id: 'earnings', label: 'Mes gains', title: 'Mes gains', sub: 'Commissions, retrait et réglage des frais' },
 ] as const;
@@ -124,7 +125,7 @@ export default function App() {
   const [me, setMe] = useState<Me | null>(null);
   const [checking, setChecking] = useState(hasSession());
   const [page, setPage] = useState<PageId>('overview');
-  const [counts, setCounts] = useState<{ kyc: number; payout: number }>({ kyc: 0, payout: 0 });
+  const [counts, setCounts] = useState<{ kyc: number; payout: number; withdrawals: number }>({ kyc: 0, payout: 0, withdrawals: 0 });
 
   useEffect(() => {
     if (!hasSession()) return;
@@ -136,7 +137,7 @@ export default function App() {
 
   const refreshCounts = useCallback(() => {
     api<Stats>('/admin/stats')
-      .then((s) => setCounts({ kyc: s.kycPending, payout: s.toPayout }))
+      .then((s) => setCounts({ kyc: s.kycPending, payout: s.toPayout, withdrawals: s.withdrawalsPending ?? 0 }))
       .catch(() => undefined);
   }, []);
   useEffect(() => {
@@ -167,6 +168,7 @@ export default function App() {
             {p.label}
             {p.id === 'kyc' && counts.kyc ? <span className="count">{counts.kyc}</span> : null}
             {p.id === 'transfers' && counts.payout ? <span className="count">{counts.payout}</span> : null}
+            {p.id === 'withdrawals' && counts.withdrawals ? <span className="count">{counts.withdrawals}</span> : null}
           </button>
         ))}
         <div className="spacer" />
@@ -187,6 +189,7 @@ export default function App() {
         {page === 'overview' ? <Overview go={(p) => setPage(p as PageId)} /> : null}
         {page === 'kyc' ? <Kyc onChange={refreshCounts} /> : null}
         {page === 'transfers' ? <Transfers onChange={refreshCounts} /> : null}
+        {page === 'withdrawals' ? <Withdrawals onChange={refreshCounts} /> : null}
         {page === 'users' ? <Users /> : null}
         {page === 'earnings' ? <Earnings /> : null}
       </main>

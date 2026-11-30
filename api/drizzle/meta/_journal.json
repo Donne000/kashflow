@@ -50,6 +50,13 @@
       "when": 1796044022427,
       "tag": "0006_security_avatar",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796046248134,
+      "tag": "0007_merchant_links",
+      "breakpoints": true
     }
   ]
 }

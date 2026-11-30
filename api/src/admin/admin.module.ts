@@ -20,11 +20,11 @@ import { and, desc, eq, gte, ilike, inArray, or, sql } from 'drizzle-orm';
 import { AuthUser, CurrentUser, JwtAuthGuard } from '../auth/jwt.guard';
 import { toPublicUser } from '../auth/auth.service';
 import { Db, InjectDb } from '../db/db.module';
-import { kycSubmissions, transfers, users } from '../db/schema';
+import { kycSubmissions, paymentRequests, transfers, users, walletEntries, withdrawals } from '../db/schema';
 import { publicTransfer } from '../money/transfers.controller';
 import { MoneyModule } from '../money/money.module';
 import { NotificationsService } from '../notifications/notifications.module';
-import { SettingsService } from '../rates/rates.module';
+import { eurCentsToXof, SettingsService } from '../rates/rates.module';
 import { PaymentsService } from '../payments/payments.service';
 
 @Injectable()
@@ -100,6 +100,24 @@ export class AdminController {
         })
         .from(transfers)
         .where(since ? and(inArray(transfers.status, [...done]), gte(transfers.paidAt, since)) : inArray(transfers.status, [...done]));
+    const sales = (since?: Date) =>
+      this.db
+        .select({
+          n: sql<number>`count(*)::int`,
+          commission: sql<number>`coalesce(sum(${paymentRequests.commissionCents}),0)::int`,
+          volume: sql<number>`coalesce(sum(${paymentRequests.amountCents}),0)::int`,
+        })
+        .from(paymentRequests)
+        .where(since ? and(eq(paymentRequests.status, 'PAID'), gte(paymentRequests.paidAt, since)) : eq(paymentRequests.status, 'PAID'));
+    const [[sToday], [sMonth], [sAll], [owedW]] = await Promise.all([
+      sales(startOfDay),
+      sales(startOfMonth),
+      sales(),
+      this.db
+        .select({ n: sql<number>`count(*)::int`, amount: sql<number>`coalesce(sum(${withdrawals.amountCents}),0)::int` })
+        .from(withdrawals)
+        .where(eq(withdrawals.status, 'PENDING')),
+    ]);
     const [[today], [month], [all], [toPay]] = await Promise.all([
       sum(startOfDay),
       sum(startOfMonth),
@@ -109,11 +127,24 @@ export class AdminController {
         .from(transfers)
         .where(eq(transfers.status, 'PAID')),
     ]);
-    const f = (r: { n: number; commission: number; volume: number }) => ({ transfers: r.n, commission: r.commission / 100, volume: r.volume / 100 });
+    const f = (r: { n: number; commission: number; volume: number }, s: { n: number; commission: number; volume: number }) => ({
+      transfers: r.n,
+      sales: s.n,
+      commission: (r.commission + s.commission) / 100,
+      transferCommission: r.commission / 100,
+      salesCommission: s.commission / 100,
+      volume: (r.volume + s.volume) / 100,
+    });
+    const [[balances]] = await Promise.all([
+      this.db.select({ total: sql<number>`coalesce(sum(${walletEntries.amountCents}),0)::int` }).from(walletEntries),
+    ]);
     return {
-      today: f(today),
-      month: f(month),
-      allTime: f(all),
+      today: f(today, sToday),
+      month: f(month, sMonth),
+      allTime: f(all, sAll),
+      // Argent des clients (soldes KASHFLOW + retraits à verser) : à ne pas retirer.
+      clientBalances: balances.total / 100,
+      owedWithdrawals: { count: owedW.n, amount: owedW.amount / 100 },
       // Argent encore dû aux bénéficiaires (versements manuels à faire) : à ne pas retirer.
       owedToBeneficiaries: { transfers: toPay.n, amount: toPay.volume / 100 },
       settings: await this.settingsService.fees(),
@@ -158,10 +189,12 @@ export class AdminController {
         .groupBy(sql`1`)
         .orderBy(sql`1`),
     ]);
+    const [wp] = await this.db.select({ n: sql<number>`count(*)::int` }).from(withdrawals).where(eq(withdrawals.status, 'PENDING'));
     return {
       users: u.n,
       kycPending: k.n,
       toPayout: q.n,
+      withdrawalsPending: wp.n,
       last30: { transfers: m.n, volume: m.volume / 100, fees: m.fees / 100 },
       today: { transfers: d.n, volume: d.volume / 100 },
       byStatus,
@@ -236,6 +269,86 @@ export class AdminController {
   }
 
   // ---------- Transferts ----------
+
+  // ---------- Retraits des vendeurs (versement Mobile Money à faire à la main) ----------
+
+  @Get('withdrawals')
+  async listWithdrawals(@Query('status') status?: string) {
+    const st = status === 'DONE' || status === 'REJECTED' ? status : 'PENDING';
+    const rows = await this.db
+      .select({ w: withdrawals, firstName: users.firstName, lastName: users.lastName, email: users.email })
+      .from(withdrawals)
+      .innerJoin(users, eq(users.id, withdrawals.userId))
+      .where(eq(withdrawals.status, st))
+      .orderBy(desc(withdrawals.createdAt))
+      .limit(200);
+    return rows.map(({ w, ...u }) => ({
+      ...w,
+      amount: w.amountCents / 100,
+      localAmount: eurCentsToXof(w.amountCents),
+      localCurrency: w.country === 'CM' ? 'XAF' : 'XOF',
+      name: `${u.firstName} ${u.lastName}`,
+      email: u.email,
+    }));
+  }
+
+  @Post('withdrawals/:id/done')
+  @HttpCode(200)
+  async withdrawalDone(@Param('id') id: string) {
+    const [w] = await this.db
+      .update(withdrawals)
+      .set({ status: 'DONE', processedAt: new Date() })
+      .where(and(eq(withdrawals.id, id), eq(withdrawals.status, 'PENDING')))
+      .returning();
+    if (!w) throw new BadRequestException('Retrait déjà traité ou introuvable');
+    await this.notifier.notify(w.userId, 'WALLET', 'Retrait versé ✅', `${(w.amountCents / 100).toFixed(2)} € ont été envoyés sur ${w.phone}.`);
+    return { ok: true };
+  }
+
+  @Post('withdrawals/:id/reject')
+  @HttpCode(200)
+  async withdrawalReject(@Param('id') id: string, @Body() body: { reason?: string }) {
+    const reason = String(body?.reason ?? '').slice(0, 200) || 'Numéro Mobile Money injoignable';
+    const w = await this.db.transaction(async (tx) => {
+      const [w] = await tx
+        .update(withdrawals)
+        .set({ status: 'REJECTED', processedAt: new Date(), adminNote: reason })
+        .where(and(eq(withdrawals.id, id), eq(withdrawals.status, 'PENDING')))
+        .returning();
+      if (!w) return null;
+      await tx
+        .insert(walletEntries)
+        .values({ userId: w.userId, amountCents: w.amountCents, type: 'WITHDRAWAL_REFUND', sourceId: w.id })
+        .onConflictDoNothing();
+      return w;
+    });
+    if (!w) throw new BadRequestException('Retrait déjà traité ou introuvable');
+    await this.notifier.notify(w.userId, 'WALLET', 'Retrait non versé', `${reason}. Le montant est revenu sur votre solde.`);
+    return { ok: true };
+  }
+
+  /** Liens de paiement des vendeurs (les 200 derniers). */
+  @Get('payment-requests')
+  async listRequests() {
+    const rows = await this.db
+      .select({ r: paymentRequests, firstName: users.firstName, lastName: users.lastName })
+      .from(paymentRequests)
+      .innerJoin(users, eq(users.id, paymentRequests.merchantId))
+      .orderBy(desc(paymentRequests.createdAt))
+      .limit(200);
+    return rows.map(({ r, ...u }) => ({
+      id: r.id,
+      merchant: `${u.firstName} ${u.lastName}`,
+      description: r.description,
+      amount: r.amountCents / 100,
+      commission: r.commissionCents / 100,
+      status: r.status,
+      payerName: r.payerName,
+      payerEmail: r.payerEmail,
+      paidAt: r.paidAt,
+      createdAt: r.createdAt,
+    }));
+  }
 
   @Get('transfers')
   async transfers(@Query('status') status?: string) {

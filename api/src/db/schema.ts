@@ -84,9 +84,18 @@ export const transferStatus = pgEnum('transfer_status', [
   'CANCELLED',
 ]);
 export const fundingMethod = pgEnum('funding_method', ['MOBILE_MONEY', 'CARD', 'WALLET']);
-export const paymentKind = pgEnum('payment_kind', ['TRANSFER', 'WALLET_TOPUP', 'PAYOUT']);
+export const paymentKind = pgEnum('payment_kind', ['TRANSFER', 'WALLET_TOPUP', 'PAYOUT', 'PAYMENT_REQUEST']);
 export const paymentStatus = pgEnum('payment_status', ['PENDING', 'SUCCEEDED', 'FAILED']);
-export const walletEntryType = pgEnum('wallet_entry_type', ['TOPUP', 'TRANSFER_DEBIT', 'REFUND']);
+export const walletEntryType = pgEnum('wallet_entry_type', [
+  'TOPUP',
+  'TRANSFER_DEBIT',
+  'REFUND',
+  'SALE',
+  'WITHDRAWAL',
+  'WITHDRAWAL_REFUND',
+]);
+export const requestStatus = pgEnum('request_status', ['OPEN', 'PAID', 'CANCELLED']);
+export const withdrawalStatus = pgEnum('withdrawal_status', ['PENDING', 'DONE', 'REJECTED']);
 
 export const beneficiaries = pgTable(
   'beneficiaries',
@@ -155,6 +164,8 @@ export const payments = pgTable(
       .notNull()
       .references(() => users.id),
     transferId: text('transfer_id').references(() => transfers.id),
+    /** Lien de paiement réglé par ce paiement (vendeur = userId). */
+    requestId: text('request_id').references(() => paymentRequests.id),
     kind: paymentKind('kind').notNull(),
     provider: text('provider').notNull(),
     providerRef: text('provider_ref'),
@@ -262,3 +273,53 @@ export const settings = pgTable('settings', {
   value: text('value').notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
+
+
+/** Lien de paiement d'un vendeur : son client (sans compte) paie par carte depuis une page web. */
+export const paymentRequests = pgTable(
+  'payment_requests',
+  {
+    id: text('id').primaryKey().$defaultFn(createId),
+    merchantId: text('merchant_id')
+      .notNull()
+      .references(() => users.id),
+    /** Prix demandé au client, en centimes d'euro (hors frais de carte, payés par le client). */
+    amountCents: integer('amount_cents').notNull(),
+    /** Commission KASHFLOW retenue sur le prix ; le vendeur reçoit amountCents − commissionCents. */
+    commissionCents: integer('commission_cents').notNull(),
+    description: text('description').notNull(),
+    status: requestStatus('status').notNull().default('OPEN'),
+    payerName: text('payer_name'),
+    payerEmail: text('payer_email'),
+    paidAt: timestamp('paid_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true })
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (t) => ({ byMerchant: index('payment_requests_merchant_idx').on(t.merchantId, t.createdAt) }),
+);
+
+/** Retrait du solde vers Mobile Money, versé à la main par l'administrateur. */
+export const withdrawals = pgTable(
+  'withdrawals',
+  {
+    id: text('id').primaryKey().$defaultFn(createId),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id),
+    amountCents: integer('amount_cents').notNull(),
+    phone: text('phone').notNull(),
+    operator: text('operator').notNull(),
+    country: text('country').notNull(),
+    status: withdrawalStatus('status').notNull().default('PENDING'),
+    adminNote: text('admin_note'),
+    processedAt: timestamp('processed_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({ byUser: index('withdrawals_user_idx').on(t.userId, t.createdAt) }),
+);
+
+export type PaymentRequest = typeof paymentRequests.$inferSelect;
+export type Withdrawal = typeof withdrawals.$inferSelect;

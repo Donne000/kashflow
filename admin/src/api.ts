@@ -87,6 +87,7 @@ export type Stats = {
   users: number;
   kycPending: number;
   toPayout: number;
+  withdrawalsPending: number;
   last30: { transfers: number; volume: number; fees: number };
   today: { transfers: number; volume: number };
   byStatus: { status: string; n: number }[];
@@ -160,11 +161,40 @@ export type AdminUser = {
 };
 
 export type FeeSettings = { commissionPct: number; commissionMinCents: number };
-type Period = { transfers: number; commission: number; volume: number };
+type Period = { transfers: number; sales: number; commission: number; transferCommission: number; salesCommission: number; volume: number };
 export type Earnings = {
   today: Period;
   month: Period;
   allTime: Period;
   owedToBeneficiaries: { transfers: number; amount: number };
+  clientBalances: number;
+  owedWithdrawals: { count: number; amount: number };
   settings: FeeSettings;
+};
+
+export type AdminWithdrawal = {
+  id: string;
+  name: string;
+  email: string;
+  amount: number;
+  localAmount: number;
+  localCurrency: string;
+  phone: string;
+  operator: string;
+  status: 'PENDING' | 'DONE' | 'REJECTED';
+  adminNote: string | null;
+  createdAt: string;
+  processedAt: string | null;
+};
+export type AdminPaymentRequest = {
+  id: string;
+  merchant: string;
+  description: string;
+  amount: number;
+  commission: number;
+  status: 'OPEN' | 'PAID' | 'CANCELLED';
+  payerName: string | null;
+  payerEmail: string | null;
+  paidAt: string | null;
+  createdAt: string;
 };

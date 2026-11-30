@@ -197,7 +197,7 @@ export type Transfer = {
 export type WalletEntry = {
   id: string;
   amount: number;
-  type: 'TOPUP' | 'TRANSFER_DEBIT' | 'REFUND';
+  type: 'TOPUP' | 'TRANSFER_DEBIT' | 'REFUND' | 'SALE' | 'WITHDRAWAL' | 'WITHDRAWAL_REFUND';
   createdAt: string;
 };
 
@@ -236,6 +236,44 @@ export const MoneyApi = {
       `/wallet/topup-quote?amount=${amount}&method=${method}${phone ? `&phone=${encodeURIComponent(phone)}` : ''}`,
       { auth: true },
     ),
+};
+
+// ---------------- Vendeurs : liens de paiement et retraits ----------------
+
+export type PaymentRequest = {
+  id: string;
+  amount: number;
+  commission: number;
+  net: number;
+  description: string;
+  status: 'OPEN' | 'PAID' | 'CANCELLED';
+  payerName: string | null;
+  paidAt: string | null;
+  createdAt: string;
+  url: string;
+};
+
+export type Withdrawal = {
+  id: string;
+  amount: number;
+  localAmount: number;
+  localCurrency: string;
+  phone: string;
+  operator: string;
+  status: 'PENDING' | 'DONE' | 'REJECTED';
+  note: string | null;
+  createdAt: string;
+  processedAt: string | null;
+};
+
+export const MerchantApi = {
+  quote: (amount: number) => api<{ amount: number; commission: number; net: number }>(`/payment-requests/quote?amount=${amount}`, { auth: true }),
+  create: (amount: number, description: string) => api<PaymentRequest>('/payment-requests', { body: { amount, description }, auth: true }),
+  list: () => api<PaymentRequest[]>('/payment-requests', { auth: true }),
+  cancel: (id: string) => api<PaymentRequest>(`/payment-requests/${id}/cancel`, { method: 'POST', auth: true }),
+  withdraw: (body: { amount: number; phone: string; operator: string; pin: string }) =>
+    api<Withdrawal>('/wallet/withdraw', { body, auth: true }),
+  withdrawals: () => api<Withdrawal[]>('/wallet/withdrawals', { auth: true }),
 };
 
 // ---------------- Étape 3 : identité, notifications ----------------

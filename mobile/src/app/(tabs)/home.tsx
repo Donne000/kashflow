@@ -132,8 +132,8 @@ export default function Home() {
         <View style={styles.actions}>
           {[
             { icon: 'arrow-up-outline', label: 'Envoyer', to: '/(tabs)/send' },
-            { icon: 'arrow-down-outline', label: 'Recharger', to: '/wallet-topup' },
-            { icon: 'people-outline', label: 'Contacts', to: '/beneficiaries' },
+            { icon: 'qr-code-outline', label: 'Recevoir', to: '/receive' },
+            { icon: 'add-circle-outline', label: 'Recharger', to: '/wallet-topup' },
             { icon: 'list-outline', label: 'Activité', to: '/transactions' },
           ].map((a) => (
             <Pressable key={a.label} style={styles.action} onPress={() => router.push(a.to as any)}>

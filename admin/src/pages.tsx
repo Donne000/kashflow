@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { api, type AdminTransfer, type AdminUser, type Earnings as EarningsT, type KycDetail, type KycRow, type Stats } from './api';
+import { api, type AdminPaymentRequest, type AdminTransfer, type AdminWithdrawal, type AdminUser, type Earnings as EarningsT, type KycDetail, type KycRow, type Stats } from './api';
 import { Badge, DOC, KYC_STATUS, METHOD, Modal, TRANSFER_STATUS, dateTime, eur, money } from './ui';
 
 function useLoad<T>(fn: () => Promise<T>, deps: unknown[]) {
@@ -494,6 +494,169 @@ export function Users() {
   );
 }
 
+// ---------------- Vendeurs : retraits et liens de paiement ----------------
+
+const W_STATUS = {
+  PENDING: { label: 'À verser', cls: 'b-warning' },
+  DONE: { label: 'Versé', cls: 'b-success' },
+  REJECTED: { label: 'Refusé (remboursé)', cls: 'b-error' },
+} as const;
+const R_STATUS = {
+  OPEN: { label: 'En attente', cls: 'b-info' },
+  PAID: { label: 'Payé', cls: 'b-success' },
+  CANCELLED: { label: 'Annulé', cls: 'b-muted' },
+} as const;
+
+export function Withdrawals({ onChange }: { onChange: () => void }) {
+  const [tab, setTab] = useState<'PENDING' | 'DONE' | 'REJECTED'>('PENDING');
+  const { data, error, reload } = useLoad(() => api<AdminWithdrawal[]>(`/admin/withdrawals?status=${tab}`), [tab]);
+  const { data: reqs } = useLoad(() => api<AdminPaymentRequest[]>('/admin/payment-requests'), []);
+  const [open, setOpen] = useState<AdminWithdrawal | null>(null);
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+
+  const decide = async (ok: boolean) => {
+    if (!open) return;
+    setBusy(true);
+    setMsg(null);
+    try {
+      await api(`/admin/withdrawals/${open.id}/${ok ? 'done' : 'reject'}`, { method: 'POST', body: ok ? undefined : { reason } });
+      setOpen(null);
+      setReason('');
+      reload();
+      onChange();
+    } catch (e: any) {
+      setMsg(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <div style={{ display: 'flex', gap: 8 }}>
+        {(Object.keys(W_STATUS) as (keyof typeof W_STATUS)[]).map((k) => (
+          <button key={k} className={`btn ${tab === k ? '' : 'secondary'} sm`} onClick={() => setTab(k)}>
+            {W_STATUS[k].label}
+          </button>
+        ))}
+      </div>
+      {error ? <div className="error">{error}</div> : null}
+      <div className="panel">
+        <h2>Retraits vers Mobile Money</h2>
+        {!data ? (
+          <div className="muted">Chargement…</div>
+        ) : data.length === 0 ? (
+          <div className="empty">{tab === 'PENDING' ? 'Aucun retrait à verser 🎉' : 'Rien ici.'}</div>
+        ) : (
+          <table>
+            <thead>
+              <tr>
+                <th>Vendeur</th>
+                <th>Montant à envoyer</th>
+                <th>Numéro</th>
+                <th>Demandé le</th>
+                <th>Statut</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.map((w) => (
+                <tr key={w.id} className={w.status === 'PENDING' ? 'click' : ''} onClick={() => w.status === 'PENDING' && setOpen(w)}>
+                  <td>
+                    {w.name}
+                    <div className="muted">{w.email}</div>
+                  </td>
+                  <td>
+                    <b>{money(w.localAmount, w.localCurrency)}</b>
+                    <div className="muted">{eur(w.amount)}</div>
+                  </td>
+                  <td className="mono">
+                    {w.phone} · {w.operator}
+                  </td>
+                  <td>{dateTime(w.createdAt)}</td>
+                  <td>
+                    <Badge map={W_STATUS} value={w.status} />
+                    {w.adminNote ? <div className="muted">{w.adminNote}</div> : null}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+
+      <div className="panel">
+        <h2>Ventes par lien de paiement</h2>
+        {!reqs ? (
+          <div className="muted">Chargement…</div>
+        ) : reqs.length === 0 ? (
+          <div className="empty">Aucun lien de paiement pour l'instant.</div>
+        ) : (
+          <table>
+            <thead>
+              <tr>
+                <th>Vendeur</th>
+                <th>Article</th>
+                <th>Prix</th>
+                <th>Ma commission</th>
+                <th>Client</th>
+                <th>Statut</th>
+              </tr>
+            </thead>
+            <tbody>
+              {reqs.map((r) => (
+                <tr key={r.id}>
+                  <td>{r.merchant}</td>
+                  <td>{r.description}</td>
+                  <td>{eur(r.amount)}</td>
+                  <td>{eur(r.commission)}</td>
+                  <td>
+                    {r.payerName ?? '—'}
+                    {r.payerEmail ? <div className="muted">{r.payerEmail}</div> : null}
+                  </td>
+                  <td>
+                    <Badge map={R_STATUS} value={r.status} />
+                    <div className="muted">{dateTime(r.paidAt ?? r.createdAt)}</div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+
+      {open ? (
+        <Modal onClose={() => setOpen(null)}>
+          <h2>Verser le retrait</h2>
+          <ol style={{ paddingLeft: 20, lineHeight: 1.7, fontSize: 14 }}>
+            <li>
+              Ouvre SasPay → <b>Retirer / Envoyer</b> vers Mobile Money.
+            </li>
+            <li>
+              Envoie <b>{money(open.localAmount, open.localCurrency)}</b> au <b className="mono">{open.phone}</b> ({open.operator}) — {open.name}.
+            </li>
+            <li>Une fois l'argent parti, clique sur « C'est versé ». Le vendeur est prévenu.</li>
+          </ol>
+          {msg ? <div className="error">{msg}</div> : null}
+          <input className="input" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Motif si refus (ex. numéro injoignable)" />
+          <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
+            <button className="btn success" disabled={busy} onClick={() => decide(true)}>
+              C'est versé
+            </button>
+            <button className="btn danger" disabled={busy || reason.trim().length < 3} onClick={() => decide(false)}>
+              Refuser et rembourser
+            </button>
+            <button className="btn secondary" onClick={() => setOpen(null)}>
+              Fermer
+            </button>
+          </div>
+        </Modal>
+      ) : null}
+    </>
+  );
+}
+
 // ---------------- Mes gains et commission ----------------
 
 export function Earnings() {
@@ -537,7 +700,7 @@ export function Earnings() {
         <div className="card dark">
           <div className="label">Mes gains aujourd'hui</div>
           <div className="value">{eur(g.today.commission)}</div>
-          <div className="hint">{g.today.transfers} transferts payés</div>
+          <div className="hint">{g.today.transfers} transferts · {g.today.sales} ventes</div>
         </div>
         <div className="card">
           <div className="label">Mes gains ce mois-ci</div>
@@ -547,12 +710,19 @@ export function Earnings() {
         <div className="card">
           <div className="label">Mes gains depuis le début</div>
           <div className="value">{eur(g.allTime.commission)}</div>
-          <div className="hint">{g.allTime.transfers} transferts</div>
+          <div className="hint">
+            transferts {eur(g.allTime.transferCommission)} · ventes vendeurs {eur(g.allTime.salesCommission)}
+          </div>
         </div>
         <div className={`card ${g.owedToBeneficiaries.transfers ? 'alert' : ''}`}>
           <div className="label">Encore dû aux bénéficiaires</div>
           <div className="value">{eur(g.owedToBeneficiaries.amount)}</div>
           <div className="hint">{g.owedToBeneficiaries.transfers} versements manuels à faire · ne pas retirer</div>
+        </div>
+        <div className={`card ${g.owedWithdrawals.count ? 'alert' : ''}`}>
+          <div className="label">Argent des clients chez toi</div>
+          <div className="value">{eur(g.clientBalances + g.owedWithdrawals.amount)}</div>
+          <div className="hint">soldes KASHFLOW + {g.owedWithdrawals.count} retraits à verser · ne pas retirer</div>
         </div>
       </div>
 
@@ -564,8 +734,8 @@ export function Earnings() {
             <a href="https://app.saspay.me/dashboard" target="_blank" rel="noreferrer">app.saspay.me</a> → Wallet).
           </li>
           <li>
-            Sur ce solde, une partie appartient encore aux bénéficiaires : les envois à verser à la main (case orange ci-dessus). Garde
-            toujours au moins ce montant.
+            Sur ce solde, une partie appartient encore aux clients : les envois à verser à la main et l'argent des vendeurs (soldes et
+            retraits). Garde toujours au moins ces montants (cases ci-dessus).
           </li>
           <li>
             Le reste, c'est <b>ta commission</b> (moins les frais de versement SasPay). Pour la retirer : SasPay → <b>Retirer</b> → vers ton

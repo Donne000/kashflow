@@ -12,6 +12,9 @@ const ENTRY = {
   TOPUP: { label: 'Recharge', icon: 'arrow-down' as const, color: colors.success },
   REFUND: { label: 'Remboursement', icon: 'refresh' as const, color: colors.success },
   TRANSFER_DEBIT: { label: 'Envoi payé avec le wallet', icon: 'arrow-up' as const, color: colors.text },
+  SALE: { label: 'Paiement reçu d’un client', icon: 'cash-outline' as const, color: colors.success },
+  WITHDRAWAL: { label: 'Retrait Mobile Money', icon: 'phone-portrait-outline' as const, color: colors.text },
+  WITHDRAWAL_REFUND: { label: 'Retrait non versé (remboursé)', icon: 'refresh' as const, color: colors.success },
 };
 
 /** 42 — Wallet */
@@ -62,9 +65,13 @@ export default function Wallet() {
               <Ionicons name="add" size={18} color={colors.text} />
               <Text style={[type.label, { color: colors.text }]}>Recharger</Text>
             </Pressable>
-            <Pressable style={[styles.btn, { backgroundColor: colors.primary2 }]} onPress={() => router.push('/(tabs)/send')}>
-              <Ionicons name="arrow-up" size={18} color="#FFFFFF" />
-              <Text style={[type.label, { color: '#FFFFFF' }]}>Envoyer</Text>
+            <Pressable style={[styles.btn, { backgroundColor: colors.primary2 }]} onPress={() => router.push('/receive')}>
+              <Ionicons name="qr-code-outline" size={18} color="#FFFFFF" />
+              <Text style={[type.label, { color: '#FFFFFF' }]}>Recevoir</Text>
+            </Pressable>
+            <Pressable style={[styles.btn, { backgroundColor: colors.primary2 }]} onPress={() => router.push('/withdraw')}>
+              <Ionicons name="phone-portrait-outline" size={18} color="#FFFFFF" />
+              <Text style={[type.label, { color: '#FFFFFF' }]}>Retirer</Text>
             </Pressable>
           </View>
         </View>
@@ -74,7 +81,7 @@ export default function Wallet() {
           <Text style={[type.body, { color: colors.muted }]}>Aucun mouvement pour l'instant.</Text>
         ) : (
           entries.map((e) => {
-            const m = ENTRY[e.type];
+            const m = ENTRY[e.type] ?? ENTRY.TOPUP;
             return (
               <View key={e.id} style={styles.row}>
                 <View style={styles.icon}>

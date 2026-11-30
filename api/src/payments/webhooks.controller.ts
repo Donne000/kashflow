@@ -30,7 +30,7 @@ export class WebhooksController {
   paymentReturn() {
     return `<!doctype html><html lang="fr"><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>KASHFLOW</title>
 <style>body{font-family:system-ui,sans-serif;background:#0F3D3E;color:#fff;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;text-align:center;padding:24px}</style></head>
-<body><div><h1>Paiement terminé</h1><p>Vous pouvez fermer cette page et revenir dans l'application KASHFLOW.</p></div></body></html>`;
+<body><div><h1>Paiement terminé</h1><p>Merci ! Vous pouvez fermer cette page.</p><p style="opacity:.8">Si vous payiez un vendeur, il est prévenu automatiquement.</p></div></body></html>`;
   }
 
   // ---------- Page de paiement simulée (PAYMENT_PROVIDER=sandbox uniquement) ----------
