@@ -263,8 +263,14 @@ export class PaymentsService {
       await this.db.update(payments).set({ providerRef: res.providerRef, raw: res.raw ?? null }).where(eq(payments.id, payout.id));
       if (res.status !== 'PENDING') await this.settlePayout(payout.id, res.status === 'SUCCEEDED');
     } catch (e: any) {
-      this.logger.error(`Versement ${t.reference} impossible : ${e?.message}`);
-      await this.settlePayout(payout.id, false, 'Versement impossible pour le moment');
+      // La demande n'a pas été acceptée par le prestataire (ex. IP non autorisée) : aucun argent n'est parti.
+      // On ne rembourse pas : le transfert revient dans la file de versement manuel de l'admin.
+      this.logger.error(`Versement ${t.reference} refusé par le prestataire, passage en manuel : ${e?.message}`);
+      await this.db
+        .update(payments)
+        .set({ status: 'FAILED', failureReason: String(e?.message ?? 'Demande refusée').slice(0, 300) })
+        .where(eq(payments.id, payout.id));
+      await this.db.update(transfers).set({ status: 'PAID' }).where(eq(transfers.id, t.id));
     }
   }
 
