@@ -10,13 +10,19 @@ import { and, eq, sql } from 'drizzle-orm';
 import { Db, InjectDb } from '../db/db.module';
 import { Payment, payments, transfers, users, walletEntries } from '../db/schema';
 import { NotificationsService } from '../notifications/notifications.module';
-import { eurCentsToXof } from '../rates/rates.module';
+import { countryFromPhone, eurCentsToXof, MOBILE_MONEY } from '../rates/rates.module';
 import { IkeepayProvider } from './ikeepay.provider';
 import { CollectionMethod, PaymentProvider } from './provider';
 import { SandboxProvider } from './sandbox.provider';
 import { SaspayProvider } from './saspay.provider';
 
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
+
+/** Montant d'un versement en unités stockées : unités pour XOF/XAF, centimes pour les autres devises. */
+function minorUnits(amount: string | number, currency: string) {
+  const n = Number(amount);
+  return currency === 'XOF' || currency === 'XAF' ? Math.round(n) : Math.round(n * 100);
+}
 
 export type CollectionInput = {
   userId: string;
@@ -27,6 +33,8 @@ export type CollectionInput = {
   phone?: string;
   operator?: string;
   description: string;
+  /** Recharge : montant crédité sur le wallet (hors frais de paiement). */
+  creditCents?: number;
 };
 
 /**
@@ -84,9 +92,17 @@ export class PaymentsService {
     if (input.method === 'MOBILE_MONEY' && (!input.phone || !input.operator)) {
       throw new BadRequestException('Numéro et opérateur Mobile Money requis');
     }
-    // Mobile Money : toujours en francs CFA. Carte : en euros, sauf chez SasPay qui encaisse en monnaie locale.
+    // Mobile Money : en franc CFA du pays du payeur (XAF au Cameroun, XOF ailleurs).
+    // Carte : en euros, sauf chez SasPay qui encaisse en monnaie locale.
+    let local = 'XOF';
+    if (input.method === 'MOBILE_MONEY') {
+      const c = countryFromPhone(input.phone);
+      if (!c || !MOBILE_MONEY[c]) throw new BadRequestException('Mobile Money indisponible pour ce numéro. Choisissez la carte bancaire.');
+      if (!MOBILE_MONEY[c].operators.includes(input.operator!)) throw new BadRequestException('Opérateur indisponible pour ce pays');
+      if (c === 'CM') local = 'XAF';
+    }
     const inEur = input.method === 'CARD' && this.provider.name !== 'saspay';
-    const currency = inEur ? 'EUR' : 'XOF';
+    const currency = inEur ? 'EUR' : local;
     const amount = inEur ? input.amountCents : eurCentsToXof(input.amountCents);
 
     const [payment] = await this.db
@@ -99,6 +115,7 @@ export class PaymentsService {
         method: input.method,
         amount,
         currency,
+        creditCents: input.creditCents ?? null,
       })
       .returning();
 
@@ -196,7 +213,7 @@ export class PaymentsService {
       if (p.kind === 'WALLET_TOPUP') {
         await tx
           .insert(walletEntries)
-          .values({ userId: p.userId, amountCents: p.currency === 'EUR' ? p.amount : Math.floor((p.amount * 100) / 655.957), type: 'TOPUP', sourceId: p.id })
+          .values({ userId: p.userId, amountCents: p.creditCents ?? (p.currency === 'EUR' ? p.amount : Math.floor((p.amount * 100) / 655.957)), type: 'TOPUP', sourceId: p.id })
           .onConflictDoNothing();
         notice = [p.userId, 'WALLET', 'Wallet rechargé', 'Votre recharge a bien été créditée.'];
         return;
@@ -244,7 +261,7 @@ export class PaymentsService {
         kind: 'PAYOUT',
         provider: this.provider.name,
         method: 'MOBILE_MONEY',
-        amount: t.receiveAmount,
+        amount: minorUnits(t.receiveAmount, t.receiveCurrency),
         currency: t.receiveCurrency,
       })
       .returning();
@@ -253,7 +270,7 @@ export class PaymentsService {
     try {
       const res = await this.provider.createPayout({
         paymentId: payout.id,
-        amount: t.receiveAmount,
+        amount: minorUnits(t.receiveAmount, t.receiveCurrency),
         currency: t.receiveCurrency,
         phone: b.phone,
         operator: b.operator,
@@ -325,7 +342,7 @@ export class PaymentsService {
         provider: 'manual',
         providerRef: `admin:${adminId}`,
         method: (t.beneficiarySnapshot as any).method,
-        amount: t.receiveAmount,
+        amount: minorUnits(t.receiveAmount, t.receiveCurrency),
         currency: t.receiveCurrency,
       })
       .returning();

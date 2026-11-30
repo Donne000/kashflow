@@ -7,7 +7,9 @@ type SendState = {
   amount: number; // euros envoyés
   beneficiary: Beneficiary | null;
   funding: FundingMethod;
+  /** Numéro Mobile Money du payeur (sans indicatif) et son pays. */
   payerPhone: string;
+  payerCountry: string;
   payerOperator: string;
   transfer: Transfer | null;
 };
@@ -23,7 +25,8 @@ const initial: SendState = {
   beneficiary: null,
   funding: 'CARD',
   payerPhone: '',
-  payerOperator: 'ORANGE',
+  payerCountry: '',
+  payerOperator: '',
   transfer: null,
 };
 

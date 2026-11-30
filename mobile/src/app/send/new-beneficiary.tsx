@@ -3,6 +3,8 @@ import { router } from 'expo-router';
 import React, { useState } from 'react';
 import { Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 import { SelectCard } from '../../components/kit';
+import { PhoneField } from '../../components/PhoneField';
+import { countryByCode, toE164 } from '../../lib/countries';
 import { Button, ErrorBanner, Field, Header, Screen } from '../../components/ui';
 import { MoneyApi, PayoutMethod } from '../../lib/api';
 import { FLAGS, OPERATOR_LABEL } from '../../lib/format';
@@ -10,8 +12,8 @@ import { useSend } from '../../lib/send';
 import { colors, radius, space, type } from '../../theme';
 
 const METHODS: { id: PayoutMethod; title: string; sub: string; delay: string; icon: keyof typeof Ionicons.glyphMap }[] = [
-  { id: 'MOBILE_MONEY', title: 'Mobile Money', sub: 'MTN MoMo, Moov Money, Celtiis Cash', delay: 'Quelques minutes', icon: 'phone-portrait-outline' },
-  { id: 'BANK', title: 'Virement bancaire', sub: 'Vers un compte local', delay: '1 à 2 jours ouvrés', icon: 'business-outline' },
+  { id: 'MOBILE_MONEY', title: 'Mobile Money', sub: 'Sur son compte Mobile Money', delay: 'Quelques minutes', icon: 'phone-portrait-outline' },
+  { id: 'BANK', title: 'Virement bancaire', sub: 'Sur son compte en banque (IBAN)', delay: '1 à 2 jours ouvrés', icon: 'business-outline' },
   { id: 'CASH', title: 'Retrait en espèces', sub: 'Dans une agence partenaire', delay: 'Le jour même', icon: 'cash-outline' },
 ];
 
@@ -46,7 +48,7 @@ export default function NewBeneficiary() {
         country: corridor.country,
         method,
         operator: method === 'MOBILE_MONEY' ? operator : undefined,
-        phone: method === 'BANK' ? undefined : corridor.dial + digits.replace(new RegExp(`^${corridor.dial.slice(1)}`), ''),
+        phone: method === 'BANK' ? undefined : toE164(phone, corridor.dial),
         bankName: method === 'BANK' ? bankName.trim() : undefined,
         accountNumber: method === 'BANK' ? account.replace(/\s/g, '') : undefined,
         favorite,
@@ -81,7 +83,7 @@ export default function NewBeneficiary() {
               </View>
             }
             title={m.title}
-            subtitle={`${m.sub} · ${m.delay}`}
+            subtitle={`${m.id === 'MOBILE_MONEY' ? corridor.operators.map((o) => OPERATOR_LABEL[o] ?? o).join(', ') : m.sub} · ${m.delay}`}
           />
         ))}
       </View>
@@ -114,21 +116,22 @@ export default function NewBeneficiary() {
 
       {method === 'BANK' ? (
         <>
-          <Field label="Banque" value={bankName} onChangeText={setBankName} placeholder="Ecobank, BOA, UBA…" />
-          <Field label="Numéro de compte / IBAN" value={account} onChangeText={setAccount} autoCapitalize="characters" />
+          <Field label="Banque" value={bankName} onChangeText={setBankName} placeholder={corridor.instant ? 'Ecobank, BOA, UBA…' : 'Nom de la banque'} />
+          <Field
+            label={corridor.instant ? 'Numéro de compte / IBAN' : 'IBAN (ou numéro de compte)'}
+            value={account}
+            onChangeText={setAccount}
+            autoCapitalize="characters"
+            placeholder={corridor.country === 'FR' ? 'FR76 3000 6000 0112 3456 7890 189' : undefined}
+          />
         </>
       ) : (
-        <Field
+        <PhoneField
           label={method === 'MOBILE_MONEY' ? 'Numéro Mobile Money' : 'Téléphone du bénéficiaire'}
           value={phone}
           onChangeText={setPhone}
-          keyboardType="phone-pad"
-          placeholder="01 97 45 45 12"
-          left={
-            <Text style={type.body}>
-              {FLAGS[corridor.country]} {corridor.dial}
-            </Text>
-          }
+          country={countryByCode(corridor.country) ?? { code: corridor.country, name: corridor.name, flag: corridor.flag, dial: corridor.dial }}
+          lockCountry
         />
       )}
 

@@ -47,7 +47,7 @@ export default function ChooseBeneficiary() {
         left={<Ionicons name="search" size={18} color={colors.muted} />}
       />
       <ErrorBanner message={error} />
-      <Text style={[type.caption, { color: colors.muted }]}>AU {send.corridor?.name.toUpperCase()}</Text>
+      <Text style={[type.caption, { color: colors.muted }]}>{send.corridor?.flag} BÉNÉFICIAIRES · {send.corridor?.name.toUpperCase()}</Text>
       {!list && !error ? <ActivityIndicator color={colors.primary} /> : null}
       {list && list.length === 0 ? (
         <Text style={[type.body, { color: colors.muted }]}>Aucun bénéficiaire enregistré dans ce pays.</Text>

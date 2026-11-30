@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, API_URL, hasSession, setSession, type Me, type Stats } from './api';
-import { Kyc, Overview, Transfers, Users } from './pages';
+import { Earnings, Kyc, Overview, Transfers, Users } from './pages';
 import { Logo } from './ui';
 
 const PAGES = [
@@ -8,6 +8,7 @@ const PAGES = [
   { id: 'kyc', label: 'Identités', title: "Vérifications d'identité", sub: 'Examinez les pièces et le selfie avant de valider' },
   { id: 'transfers', label: 'Transferts', title: 'Transferts', sub: 'Suivi des envois et versements manuels' },
   { id: 'users', label: 'Utilisateurs', title: 'Utilisateurs', sub: 'Comptes inscrits' },
+  { id: 'earnings', label: 'Mes gains', title: 'Mes gains', sub: 'Commissions, retrait et réglage des frais' },
 ] as const;
 type PageId = (typeof PAGES)[number]['id'];
 
@@ -137,6 +138,7 @@ export default function App() {
         {page === 'kyc' ? <Kyc onChange={refreshCounts} /> : null}
         {page === 'transfers' ? <Transfers onChange={refreshCounts} /> : null}
         {page === 'users' ? <Users /> : null}
+        {page === 'earnings' ? <Earnings /> : null}
       </main>
     </div>
   );

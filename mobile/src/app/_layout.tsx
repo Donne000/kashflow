@@ -12,6 +12,7 @@ import { StatusBar } from 'expo-status-bar';
 import React, { useEffect } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AuthProvider } from '../lib/auth';
+import { NotificationWatcher } from '../lib/notify';
 import { SendProvider } from '../lib/send';
 import { colors } from '../theme';
 
@@ -36,6 +37,7 @@ export default function RootLayout() {
     <SafeAreaProvider>
       <AuthProvider>
         <SendProvider>
+        <NotificationWatcher />
         <StatusBar style="dark" />
         <Stack
           screenOptions={{

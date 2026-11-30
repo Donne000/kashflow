@@ -118,10 +118,13 @@ export const transfers = pgTable(
     beneficiarySnapshot: jsonb('beneficiary_snapshot').notNull(),
     sendCents: integer('send_cents').notNull(),
     feeCents: integer('fee_cents').notNull(),
+    /** Part des frais qui revient à KASHFLOW (commission) et part estimée du prestataire de paiement. */
+    commissionCents: integer('commission_cents').notNull().default(0),
+    processingCents: integer('processing_cents').notNull().default(0),
     totalCents: integer('total_cents').notNull(),
     sendCurrency: text('send_currency').notNull().default('EUR'),
     rate: numeric('rate', { precision: 14, scale: 6 }).notNull(),
-    receiveAmount: integer('receive_amount').notNull(),
+    receiveAmount: numeric('receive_amount', { precision: 18, scale: 2 }).notNull(),
     receiveCurrency: text('receive_currency').notNull(),
     fundingMethod: fundingMethod('funding_method'),
     status: transferStatus('status').notNull().default('AWAITING_PAYMENT'),
@@ -150,6 +153,8 @@ export const payments = pgTable(
     providerRef: text('provider_ref'),
     method: text('method').notNull(),
     amount: integer('amount').notNull(), // centimes pour EUR, unités pour XOF
+    /** Recharge : montant à créditer sur le wallet (centimes d'euro), hors frais de paiement. */
+    creditCents: integer('credit_cents'),
     currency: text('currency').notNull(),
     status: paymentStatus('status').notNull().default('PENDING'),
     checkoutUrl: text('checkout_url'),
@@ -242,3 +247,11 @@ export type Beneficiary = typeof beneficiaries.$inferSelect;
 export type Transfer = typeof transfers.$inferSelect;
 export type Payment = typeof payments.$inferSelect;
 export type OtpPurpose = (typeof otpPurpose.enumValues)[number];
+
+// ---------- Réglages modifiables depuis l'admin (commission…) ----------
+
+export const settings = pgTable('settings', {
+  key: text('key').primaryKey(),
+  value: text('value').notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});

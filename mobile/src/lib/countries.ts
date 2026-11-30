@@ -30,3 +30,35 @@ export function toE164(local: string, dial: string): string {
   if (KEEP_LEADING_ZERO.includes(dial) && digits.length === 10) return dial + digits;
   return dial + digits.replace(/^0+/, '');
 }
+
+/**
+ * Pays correspondant à un numéro tapé au format international (« +229… », « 00229… »).
+ * Prend l'indicatif le plus long qui correspond ; +1 → États-Unis par défaut.
+ */
+export function countryFromDial(input: string): Country | undefined {
+  const t = input.trim();
+  if (!t.startsWith('+') && !t.startsWith('00')) return undefined;
+  const digits = '+' + t.replace(/^00/, '').replace(/\D/g, '');
+  let best: Country | undefined;
+  for (const c of ALL_COUNTRIES) {
+    if (digits.startsWith(c.dial) && (!best || c.dial.length > best.dial.length)) best = c;
+  }
+  if (best?.dial === '+1') return ALL_COUNTRIES.find((c) => c.code === 'US');
+  return best;
+}
+
+/** Enlève l'indicatif d'un numéro international pour l'afficher à côté du sélecteur de pays. */
+export function stripDial(input: string, dial: string): string {
+  const t = input.trim().replace(/^00/, '+');
+  const compact = t.replace(/[\s.-]/g, '');
+  return compact.startsWith(dial) ? compact.slice(dial.length) : input;
+}
+
+/** Pays où l'on peut payer ou recevoir en Mobile Money (doit suivre l'API). */
+export const MOBILE_MONEY_COUNTRIES = ['BJ', 'CI', 'SN', 'TG', 'CM', 'BF'];
+
+/** Numéro Mobile Money complet du payeur à partir du numéro saisi et de son pays. */
+export function payerE164(local: string, countryCode: string) {
+  const c = countryByCode(countryCode);
+  return c ? toE164(local, c.dial) : local;
+}

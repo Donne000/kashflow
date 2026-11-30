@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { api, type AdminTransfer, type AdminUser, type KycDetail, type KycRow, type Stats } from './api';
-import { Badge, DOC, KYC_STATUS, METHOD, Modal, TRANSFER_STATUS, dateTime, eur, fcfa } from './ui';
+import { api, type AdminTransfer, type AdminUser, type Earnings as EarningsT, type KycDetail, type KycRow, type Stats } from './api';
+import { Badge, DOC, KYC_STATUS, METHOD, Modal, TRANSFER_STATUS, dateTime, eur, money } from './ui';
 
 function useLoad<T>(fn: () => Promise<T>, deps: unknown[]) {
   const [data, setData] = useState<T | null>(null);
@@ -33,7 +33,7 @@ export function Overview({ go }: { go: (p: string) => void }) {
           <div className="hint">{s.last30.transfers} transferts payés</div>
         </div>
         <div className="card">
-          <div className="label">Frais encaissés · 30 jours</div>
+          <div className="label">Mes gains (commissions) · 30 jours</div>
           <div className="value">{eur(s.last30.fees)}</div>
           <div className="hint">Aujourd'hui : {eur(s.today.volume)} envoyés</div>
         </div>
@@ -316,7 +316,7 @@ function TransferTable({ rows, onOpen }: { rows: AdminTransfer[]; onOpen?: (t: A
               </div>
             </td>
             <td className="right">{eur(t.sendAmount)}</td>
-            <td className="right">{t.receiveCurrency === 'XOF' ? fcfa(t.receiveAmount) : `${t.receiveAmount} ${t.receiveCurrency}`}</td>
+            <td className="right">{money(t.receiveAmount, t.receiveCurrency)}</td>
             <td>{dateTime(t.createdAt)}</td>
             <td>
               <Badge map={TRANSFER_STATUS} value={t.status} />
@@ -399,11 +399,11 @@ export function Transfers({ onChange }: { onChange: () => void }) {
             <dd className="mono">{payoutTarget(open)}</dd>
             <dt>Montant à verser</dt>
             <dd>
-              <b>{fcfa(open.receiveAmount)}</b>
+              <b>{money(open.receiveAmount, open.receiveCurrency)}</b>
             </dd>
             <dt>Payé par l'expéditeur</dt>
             <dd>
-              {eur(open.total)} (dont frais {eur(open.fee)}) · {open.fundingMethod ?? '—'}
+              {eur(open.total)} (dont commission {eur(open.commission ?? 0)} + frais de paiement {eur(open.processingFee ?? 0)}) · {open.fundingMethod ?? '—'}
             </dd>
             <dt>Créé · payé · livré</dt>
             <dd>
@@ -413,7 +413,7 @@ export function Transfers({ onChange }: { onChange: () => void }) {
           {open.status === 'PAID' ? (
             <div className="panel" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
               <div className="muted" style={{ fontSize: 14 }}>
-                Effectuez le versement de <b>{fcfa(open.receiveAmount)}</b> sur <span className="mono">{payoutTarget(open)}</span>, puis
+                Effectuez le versement de <b>{money(open.receiveAmount, open.receiveCurrency)}</b> sur <span className="mono">{payoutTarget(open)}</span>, puis
                 confirmez ici. En cas d'impossibilité, l'expéditeur est remboursé automatiquement sur son wallet.
               </div>
               <div className="field">
@@ -489,6 +489,112 @@ export function Users() {
             </tbody>
           </table>
         )}
+      </div>
+    </>
+  );
+}
+
+// ---------------- Mes gains et commission ----------------
+
+export function Earnings() {
+  const { data: g, error, reload } = useLoad(() => api<EarningsT>('/admin/earnings'), []);
+  const [pct, setPct] = useState('');
+  const [min, setMin] = useState('');
+  const [msg, setMsg] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (g) {
+      setPct(String(g.settings.commissionPct).replace('.', ','));
+      setMin((g.settings.commissionMinCents / 100).toFixed(2).replace('.', ','));
+    }
+  }, [g]);
+
+  const save = async () => {
+    setMsg(null);
+    setBusy(true);
+    try {
+      await api('/admin/settings', {
+        method: 'PUT',
+        body: { commissionPct: Number(pct.replace(',', '.')), commissionMinCents: Math.round(Number(min.replace(',', '.')) * 100) },
+      });
+      setMsg('Commission enregistrée. Elle s’applique aux nouveaux envois.');
+      reload();
+    } catch (e: any) {
+      setMsg(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (error) return <div className="error">{error}</div>;
+  if (!g) return <div className="muted">Chargement…</div>;
+  const example = Math.max((100 * Number(pct.replace(',', '.') || 0)) / 100, Number(min.replace(',', '.') || 0));
+
+  return (
+    <>
+      <div className="cards">
+        <div className="card dark">
+          <div className="label">Mes gains aujourd'hui</div>
+          <div className="value">{eur(g.today.commission)}</div>
+          <div className="hint">{g.today.transfers} transferts payés</div>
+        </div>
+        <div className="card">
+          <div className="label">Mes gains ce mois-ci</div>
+          <div className="value">{eur(g.month.commission)}</div>
+          <div className="hint">sur {eur(g.month.volume)} envoyés</div>
+        </div>
+        <div className="card">
+          <div className="label">Mes gains depuis le début</div>
+          <div className="value">{eur(g.allTime.commission)}</div>
+          <div className="hint">{g.allTime.transfers} transferts</div>
+        </div>
+        <div className={`card ${g.owedToBeneficiaries.transfers ? 'alert' : ''}`}>
+          <div className="label">Encore dû aux bénéficiaires</div>
+          <div className="value">{eur(g.owedToBeneficiaries.amount)}</div>
+          <div className="hint">{g.owedToBeneficiaries.transfers} versements manuels à faire · ne pas retirer</div>
+        </div>
+      </div>
+
+      <div className="panel">
+        <h2>Où est mon argent et comment le retirer ?</h2>
+        <ol style={{ paddingLeft: 20, lineHeight: 1.7, fontSize: 14 }}>
+          <li>
+            Tout ce que paient les clients (envois + frais) arrive sur le <b>solde de l'application KASHFLOW dans SasPay</b> (
+            <a href="https://app.saspay.me/dashboard" target="_blank" rel="noreferrer">app.saspay.me</a> → Wallet).
+          </li>
+          <li>
+            Sur ce solde, une partie appartient encore aux bénéficiaires : les envois à verser à la main (case orange ci-dessus). Garde
+            toujours au moins ce montant.
+          </li>
+          <li>
+            Le reste, c'est <b>ta commission</b> (moins les frais de versement SasPay). Pour la retirer : SasPay → <b>Retirer</b> → vers ton
+            Mobile Money <b>+229 01 67 34 30 57</b>.
+          </li>
+          <li>Les frais de paiement (Mobile Money, carte) payés par les clients couvrent ce que SasPay prélève : ta commission reste nette.</li>
+        </ol>
+      </div>
+
+      <div className="panel" style={{ display: 'flex', flexDirection: 'column', gap: 14, maxWidth: 560 }}>
+        <h2>Ma commission</h2>
+        <div className="field">
+          <label htmlFor="pct">Pourcentage prélevé sur chaque envoi (%)</label>
+          <input id="pct" className="input" value={pct} onChange={(e) => setPct(e.target.value)} inputMode="decimal" />
+        </div>
+        <div className="field">
+          <label htmlFor="min">Minimum par envoi (€)</label>
+          <input id="min" className="input" value={min} onChange={(e) => setMin(e.target.value)} inputMode="decimal" />
+        </div>
+        <div className="muted" style={{ fontSize: 13 }}>
+          Exemple : pour 100 € envoyés, tu gagnes {eur(Number.isFinite(example) ? example : 0)}. Repère marché : les grands acteurs prennent
+          en général 1 à 3 % + frais ; 2 à 2,5 % reste attractif pour les clients.
+        </div>
+        <div>
+          <button className="btn" disabled={busy} onClick={save}>
+            Enregistrer
+          </button>
+        </div>
+        {msg ? <div className="muted">{msg}</div> : null}
       </div>
     </>
   );

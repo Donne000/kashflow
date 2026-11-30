@@ -44,6 +44,9 @@ export class CreateTransferDto {
   @IsString() @IsNotEmpty() beneficiaryId: string;
   /** Montant envoyé, en euros (ex. 100 ou 100.5) */
   @IsNumber({ maxDecimalPlaces: 2 }) sendAmount: number;
+  /** Moyen de paiement prévu : les frais en dépendent (défaut Mobile Money). */
+  @IsOptional() @IsIn(['MOBILE_MONEY', 'CARD', 'WALLET']) fundingMethod?: 'MOBILE_MONEY' | 'CARD' | 'WALLET';
+  @IsOptional() @Transform(phone) @Matches(PHONE_RE, { message: 'Numéro Mobile Money invalide' }) payerPhone?: string;
 }
 
 export class ConfirmTransferDto {

@@ -36,7 +36,11 @@ export type Quote = {
   receiveCurrency: string;
   rate: number;
   fee: number;
+  /** Part KASHFLOW et frais du moyen de paiement (inclus dans fee). */
+  commission: number;
+  processingFee: number;
   totalDebited: number;
+  funding: FundingMethod;
   estimatedDelivery: string;
 };
 
@@ -113,8 +117,13 @@ export const AuthApi = {
 };
 
 export const RatesApi = {
-  quote: (amount: number, currency = 'XOF') =>
-    api<Quote>(`/quote?amount=${amount}&currency=${currency}`),
+  quote: (amount: number, currency = 'XOF', funding: FundingMethod = 'MOBILE_MONEY', payerCountry?: string) =>
+    api<Quote>(`/quote?amount=${amount}&currency=${currency}&funding=${funding}${payerCountry ? `&payerCountry=${payerCountry}` : ''}`),
+  /** Moyens de paiement disponibles pour un payeur selon son pays. */
+  paymentMethods: (country: string) =>
+    api<{ country: string; mobileMoney: { operators: string[]; feePct: number } | null; card: { feePct: number } }>(
+      `/payment-methods?country=${country}`,
+    ),
 };
 
 // ---------------- Étape 2 : envois, bénéficiaires, wallet ----------------
@@ -125,10 +134,13 @@ export type FundingMethod = 'MOBILE_MONEY' | 'CARD' | 'WALLET';
 export type Corridor = {
   country: string;
   name: string;
+  flag: string;
   currency: string;
   dial: string;
   methods: PayoutMethod[];
   operators: string[];
+  /** Versement automatique en quelques minutes (Mobile Money). */
+  instant: boolean;
 };
 
 export type Beneficiary = {
@@ -163,6 +175,8 @@ export type Transfer = {
   beneficiarySnapshot: Omit<Beneficiary, 'id' | 'favorite'>;
   sendAmount: number;
   fee: number;
+  commission: number;
+  processingFee: number;
   total: number;
   rate: number;
   receiveAmount: number;
@@ -202,8 +216,8 @@ export const MoneyApi = {
   transfers: (status?: 'IN_PROGRESS' | 'DELIVERED' | 'FAILED', limit = 20) =>
     api<Transfer[]>(`/transfers?limit=${limit}${status ? `&status=${status}` : ''}`, { auth: true }),
   transfer: (id: string) => api<Transfer>(`/transfers/${id}`, { auth: true }),
-  createTransfer: (beneficiaryId: string, sendAmount: number) =>
-    api<Transfer>('/transfers', { body: { beneficiaryId, sendAmount }, auth: true }),
+  createTransfer: (beneficiaryId: string, sendAmount: number, fundingMethod: FundingMethod, payerPhone?: string) =>
+    api<Transfer>('/transfers', { body: { beneficiaryId, sendAmount, fundingMethod, payerPhone: payerPhone || undefined }, auth: true }),
   confirmTransfer: (
     id: string,
     body: { pin: string; fundingMethod: FundingMethod; payerPhone?: string; payerOperator?: string },
@@ -213,6 +227,11 @@ export const MoneyApi = {
   topup: (body: { amount: number; method: 'CARD' | 'MOBILE_MONEY'; phone?: string; operator?: string }) =>
     api<Payment>('/wallet/topup', { body, auth: true }),
   payment: (id: string) => api<Payment>(`/payments/${id}`, { auth: true }),
+  topupQuote: (amount: number, method: 'CARD' | 'MOBILE_MONEY', phone?: string) =>
+    api<{ amount: number; fee: number; total: number }>(
+      `/wallet/topup-quote?amount=${amount}&method=${method}${phone ? `&phone=${encodeURIComponent(phone)}` : ''}`,
+      { auth: true },
+    ),
 };
 
 // ---------------- Étape 3 : identité, notifications ----------------

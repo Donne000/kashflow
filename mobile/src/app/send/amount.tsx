@@ -5,7 +5,9 @@ import { Platform, StyleSheet, Text, TextInput, View } from 'react-native';
 import { KeyValue } from '../../components/kit';
 import { Button, ErrorBanner, Header, Screen, StepBar } from '../../components/ui';
 import { Quote, RatesApi } from '../../lib/api';
-import { eur, FLAGS, fcfa } from '../../lib/format';
+import { useAuth } from '../../lib/auth';
+import { MOBILE_MONEY_COUNTRIES } from '../../lib/countries';
+import { amountIn, currencyLabel, eur, rateLabel } from '../../lib/format';
 import { useSend } from '../../lib/send';
 import { colors, fonts, radius, space, type } from '../../theme';
 
@@ -15,6 +17,16 @@ const MAX = 2000;
 /** 06 — Saisir le montant (Étape 2 sur 5) */
 export default function Amount() {
   const send = useSend();
+  const { user } = useAuth();
+  // Estimation avec le moyen de paiement le plus probable : Mobile Money si disponible dans le pays du client.
+  const payerCountry = user?.country;
+  const estFunding =
+    send.payerCountry && send.funding !== 'WALLET'
+      ? send.funding
+      : payerCountry && MOBILE_MONEY_COUNTRIES.includes(payerCountry)
+        ? 'MOBILE_MONEY'
+        : 'CARD';
+  const currency = send.corridor?.currency ?? 'XOF';
   const [text, setText] = useState(String(send.amount).replace('.', ','));
   const [quote, setQuote] = useState<Quote | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -28,7 +40,7 @@ export default function Amount() {
       return;
     }
     const t = setTimeout(() => {
-      RatesApi.quote(amount, send.corridor?.currency ?? 'XOF')
+      RatesApi.quote(amount, currency, estFunding, payerCountry)
         .then((q) => {
           setQuote(q);
           setError(null);
@@ -36,7 +48,7 @@ export default function Amount() {
         .catch((e) => setError(e.message));
     }, 250);
     return () => clearTimeout(t);
-  }, [amount, valid, send.corridor]);
+  }, [amount, valid, currency, estFunding, payerCountry]);
 
   const receiver = send.beneficiary?.firstName ?? 'Votre proche';
 
@@ -77,28 +89,37 @@ export default function Amount() {
       <View style={styles.box}>
         <Text style={[type.bodySmall, { color: colors.muted }]}>{receiver} reçoit</Text>
         <View style={styles.line}>
-          <Text style={styles.amount}>{quote ? quote.receiveAmount.toLocaleString('fr-FR') : '—'}</Text>
+          <Text style={styles.amount} numberOfLines={1} adjustsFontSizeToFit>
+            {quote ? quote.receiveAmount.toLocaleString('fr-FR') : '—'}
+          </Text>
           <View style={styles.currency}>
             <Text style={type.label}>
-              {FLAGS[send.corridor?.country ?? 'BJ']} {send.corridor?.currency ?? 'XOF'}
+              {send.corridor?.flag} {currencyLabel(currency)}
             </Text>
           </View>
         </View>
       </View>
       <View style={styles.details}>
-        <KeyValue label="Taux de change" value={quote ? `1 € = ${quote.rate.toLocaleString('fr-FR', { minimumFractionDigits: 3 })} F CFA` : '—'} />
-        <KeyValue label="Frais de transfert" value={quote ? eur(quote.fee) : '—'} />
-        <KeyValue label="Délai estimé" value="Quelques minutes" valueColor={colors.success} />
+        <KeyValue label="Taux de change" value={quote ? rateLabel(quote.rate, currency) : '—'} />
+        <KeyValue label="Frais KASHFLOW" value={quote ? eur(quote.commission) : '—'} />
+        <KeyValue label="Frais de paiement (estimés)" value={quote ? eur(quote.processingFee) : '—'} />
+        <KeyValue
+          label="Délai estimé"
+          value={send.corridor?.instant ? 'Quelques minutes' : '1 à 2 jours ouvrés'}
+          valueColor={colors.success}
+        />
         <View style={{ height: 1, backgroundColor: colors.border, marginVertical: space.sm }} />
         <KeyValue label="Total débité" value={quote ? eur(quote.totalDebited) : '—'} strong />
-        <Text style={[type.bodySmall, { color: colors.muted }]}>Aucun frais caché sur le taux.</Text>
+        <Text style={[type.bodySmall, { color: colors.muted }]}>
+          Taux réel du marché, sans marge cachée. Les frais de paiement dépendent du moyen choisi (gratuits avec le wallet).
+        </Text>
       </View>
       <ErrorBanner message={error} />
       <View style={styles.info}>
         <Ionicons name="information-circle" size={18} color={colors.info} />
         <Text style={[type.bodySmall, { color: colors.info }]}>
           Min. {eur(MIN)} – max. {eur(MAX)} par transfert
-          {quote ? ` · ${fcfa(quote.receiveAmount)}` : ''}
+          {quote ? ` · ${amountIn(quote.receiveAmount, currency)}` : ''}
         </Text>
       </View>
     </Screen>

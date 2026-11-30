@@ -6,7 +6,7 @@ import { ActivityIndicator, Share, StyleSheet, Text, View } from 'react-native';
 import { Badge, KeyValue, Panel } from '../../components/kit';
 import { Button, ErrorBanner, Header, IconBadge, Screen } from '../../components/ui';
 import { MoneyApi, Transfer } from '../../lib/api';
-import { beneficiarySubtitle, eur, fcfa, STATUS } from '../../lib/format';
+import { amountIn, beneficiarySubtitle, eur, STATUS } from '../../lib/format';
 import { useSend } from '../../lib/send';
 import { colors, space, type } from '../../theme';
 
@@ -113,7 +113,7 @@ export default function TransferDetail() {
               variant="link"
               onPress={() =>
                 Share.share({
-                  message: `KASHFLOW — Reçu ${t.reference}\n${eur(t.sendAmount)} envoyés à ${b.firstName} ${b.lastName}\nMontant reçu : ${fcfa(t.receiveAmount)}\nStatut : ${s.label}`,
+                  message: `KASHFLOW — Reçu ${t.reference}\n${eur(t.sendAmount)} envoyés à ${b.firstName} ${b.lastName}\nMontant reçu : ${amountIn(t.receiveAmount, t.receiveCurrency)}\nStatut : ${s.label}`,
                 })
               }
             />
@@ -125,7 +125,7 @@ export default function TransferDetail() {
       <View style={{ alignItems: 'center', gap: space.sm, marginTop: space.md }}>
         <IconBadge name={hero.icon} color={hero.color} halo={hero.halo} size={88} />
         <Text style={[type.h2, { color: colors.text, marginTop: space.sm }]}>{hero.title}</Text>
-        <Text style={[type.h1, { color: colors.primary }]}>{fcfa(t.receiveAmount)}</Text>
+        <Text style={[type.h1, { color: colors.primary }]}>{amountIn(t.receiveAmount, t.receiveCurrency)}</Text>
         <Text style={[type.bodySmall, { color: colors.muted }]}>
           pour {b.firstName} {b.lastName} · {beneficiarySubtitle(b)}
         </Text>

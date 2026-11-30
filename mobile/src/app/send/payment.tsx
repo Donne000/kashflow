@@ -1,22 +1,37 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router, useFocusEffect } from 'expo-router';
-import React, { useCallback, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SelectCard } from '../../components/kit';
-import { Button, Field, Header, Screen, StepBar } from '../../components/ui';
-import { FundingMethod, MoneyApi } from '../../lib/api';
+import { PhoneField } from '../../components/PhoneField';
+import { Button, Header, Screen, StepBar } from '../../components/ui';
+import { FundingMethod, MoneyApi, Quote, RatesApi } from '../../lib/api';
+import { useAuth } from '../../lib/auth';
+import { countryByCode, MOBILE_MONEY_COUNTRIES } from '../../lib/countries';
 import { eur, OPERATOR_LABEL } from '../../lib/format';
 import { useSend } from '../../lib/send';
 import { colors, radius, space, type } from '../../theme';
 
-const PAYER_OPERATORS = ['ORANGE', 'MTN', 'MOOV', 'WAVE'];
-const FEE = 1.99;
 
-/** 09 — Moyen de paiement (Étape 4 sur 5) */
+/** 09 — Moyen de paiement (Étape 4 sur 5) : proposé selon le pays du client, avec le total exact de chaque option. */
 export default function PaymentMethod() {
   const send = useSend();
+  const { user } = useAuth();
   const [balance, setBalance] = useState<number | null>(null);
-  const total = Math.round((send.amount + FEE) * 100) / 100;
+  const [quotes, setQuotes] = useState<Partial<Record<FundingMethod, Quote>>>({});
+  const [operators, setOperators] = useState<string[]>([]);
+
+  const payerCountryCode =
+    send.payerCountry || (user && MOBILE_MONEY_COUNTRIES.includes(user.country) ? user.country : 'BJ');
+  const payerCountry = countryByCode(payerCountryCode)!;
+  const userHasMomo = !!user && MOBILE_MONEY_COUNTRIES.includes(user.country);
+  const currency = send.corridor?.currency ?? 'XOF';
+
+  // Par défaut : Mobile Money pour les clients d'un pays où il existe, carte sinon.
+  useEffect(() => {
+    if (!send.payerCountry) send.set({ payerCountry: payerCountryCode, funding: userHasMomo ? 'MOBILE_MONEY' : 'CARD' });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useFocusEffect(
     useCallback(() => {
@@ -26,8 +41,36 @@ export default function PaymentMethod() {
     }, []),
   );
 
-  const walletOk = balance != null && balance >= total;
-  const mmOk = send.funding !== 'MOBILE_MONEY' || send.payerPhone.replace(/\D/g, '').length >= 8;
+  // Opérateurs du pays du numéro Mobile Money
+  useEffect(() => {
+    RatesApi.paymentMethods(payerCountryCode)
+      .then((m) => {
+        const ops = m.mobileMoney?.operators ?? [];
+        setOperators(ops);
+        if (!ops.includes(send.payerOperator)) send.set({ payerOperator: ops[0] ?? '' });
+      })
+      .catch(() => setOperators([]));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [payerCountryCode]);
+
+  // Total exact pour chaque moyen de paiement
+  useEffect(() => {
+    let alive = true;
+    (['MOBILE_MONEY', 'CARD', 'WALLET'] as FundingMethod[]).forEach((f) =>
+      RatesApi.quote(send.amount, currency, f, f === 'MOBILE_MONEY' ? payerCountryCode : user?.country)
+        .then((q) => alive && setQuotes((all) => ({ ...all, [f]: q })))
+        .catch(() => undefined),
+    );
+    return () => {
+      alive = false;
+    };
+  }, [send.amount, currency, payerCountryCode, user?.country]);
+
+  const total = quotes[send.funding]?.totalDebited;
+  const walletOk = balance != null && !!quotes.WALLET && balance >= quotes.WALLET.totalDebited;
+  const mmOk = send.funding !== 'MOBILE_MONEY' || (send.payerPhone.replace(/\D/g, '').length >= 8 && !!send.payerOperator);
+
+  const sub = (f: FundingMethod, base: string) => (quotes[f] ? `${base} · total ${eur(quotes[f]!.totalDebited)}` : base);
 
   const option = (id: FundingMethod, title: string, subtitle: string, icon: string, disabled = false) => (
     <SelectCard
@@ -45,12 +88,17 @@ export default function PaymentMethod() {
     />
   );
 
+  const cheapest = useMemo(() => {
+    const vals = Object.entries(quotes).filter(([k]) => k !== 'WALLET' || walletOk) as [FundingMethod, Quote][];
+    return vals.sort((a, b) => a[1].totalDebited - b[1].totalDebited)[0]?.[0];
+  }, [quotes, walletOk]);
+
   return (
     <Screen
       footer={
         <Button
           title="Continuer"
-          disabled={!mmOk || (send.funding === 'WALLET' && !walletOk)}
+          disabled={!mmOk || !total || (send.funding === 'WALLET' && !walletOk)}
           onPress={() => router.push('/send/summary')}
         />
       }
@@ -59,43 +107,60 @@ export default function PaymentMethod() {
       <StepBar step={4} total={5} />
       <Text style={[type.h2, { color: colors.text }]}>Comment payez-vous ?</Text>
       <Text style={[type.body, { color: colors.muted, marginTop: -space.sm }]}>
-        Le montant de {eur(total)} sera débité.
+        {total ? `Montant débité : ${eur(total)}` : 'Calcul des frais…'}
       </Text>
+      {Object.keys(quotes).length === 0 ? <ActivityIndicator color={colors.primary} /> : null}
       <View style={{ gap: space.sm }}>
-        {option('CARD', 'Carte bancaire', 'Visa, Mastercard · paiement sécurisé', 'CB')}
-        {option('MOBILE_MONEY', 'Mobile Money', 'Orange Money, MTN, Moov, Wave', 'MM')}
+        {option(
+          'MOBILE_MONEY',
+          'Mobile Money',
+          sub('MOBILE_MONEY', 'MTN, Moov, Orange, Wave, Celtiis…'),
+          'MM',
+        )}
+        {option('CARD', 'Carte bancaire', sub('CARD', 'Visa, Mastercard · partout dans le monde'), 'CB')}
         {option(
           'WALLET',
           'Wallet KASHFLOW',
-          balance == null ? 'Solde indisponible' : `Solde : ${eur(balance)}${walletOk ? '' : ' · insuffisant'}`,
+          balance == null
+            ? 'Solde indisponible'
+            : `Solde : ${eur(balance)}${walletOk ? ` · total ${eur(quotes.WALLET!.totalDebited)} · sans frais de paiement` : ' · insuffisant'}`,
           'KF',
           !walletOk,
         )}
       </View>
+      {cheapest ? (
+        <Text style={[type.bodySmall, { color: colors.success }]}>
+          💡 Le moins cher : {cheapest === 'WALLET' ? 'le wallet' : cheapest === 'CARD' ? 'la carte' : 'le Mobile Money'}
+        </Text>
+      ) : null}
 
       {send.funding === 'MOBILE_MONEY' ? (
         <View style={{ gap: space.md }}>
+          <PhoneField
+            label="Votre numéro Mobile Money"
+            value={send.payerPhone}
+            onChangeText={(v) => send.set({ payerPhone: v })}
+            country={payerCountry}
+            onChangeCountry={(c) => send.set({ payerCountry: c.code })}
+            countries={MOBILE_MONEY_COUNTRIES}
+          />
           <Text style={[type.label, { color: colors.text }]}>Votre opérateur</Text>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
-            {PAYER_OPERATORS.map((op) => (
+            {operators.map((op) => (
               <Pressable
                 key={op}
                 onPress={() => send.set({ payerOperator: op })}
                 style={[styles.chip, send.payerOperator === op && styles.chipOn]}
               >
                 <Text style={[type.label, { color: send.payerOperator === op ? '#FFFFFF' : colors.text }]}>
-                  {OPERATOR_LABEL[op]}
+                  {OPERATOR_LABEL[op] ?? op}
                 </Text>
               </Pressable>
             ))}
           </View>
-          <Field
-            label="Numéro Mobile Money (format international)"
-            value={send.payerPhone}
-            onChangeText={(v) => send.set({ payerPhone: v })}
-            keyboardType="phone-pad"
-            placeholder="+229 01 46 97 25 65"
-          />
+          <Text style={[type.bodySmall, { color: colors.muted }]}>
+            Mobile Money disponible au Bénin, en Côte d'Ivoire, au Sénégal, au Togo, au Cameroun et au Burkina Faso. Ailleurs, payez par carte.
+          </Text>
         </View>
       ) : null}
 

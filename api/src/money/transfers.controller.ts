@@ -19,7 +19,7 @@ import { AuthUser, CurrentUser, JwtAuthGuard } from '../auth/jwt.guard';
 import { Db, InjectDb } from '../db/db.module';
 import { beneficiaries, payments, Transfer, transfers, users, walletEntries } from '../db/schema';
 import { PaymentsService, publicPayment } from '../payments/payments.service';
-import { corridorFor, MONTHLY_LIMIT_CENTS, quoteCents, toEuroCents } from '../rates/rates.module';
+import { corridorFor, countryFromPhone, MONTHLY_LIMIT_CENTS, QuoteService, toEuroCents } from '../rates/rates.module';
 import { ConfirmTransferDto, CreateTransferDto } from './dto';
 
 function newReference() {
@@ -37,6 +37,9 @@ export function publicTransfer(t: Transfer) {
     fee: t.feeCents / 100,
     total: t.totalCents / 100,
     rate: Number(t.rate),
+    receiveAmount: Number(t.receiveAmount),
+    commission: t.commissionCents / 100,
+    processingFee: t.processingCents / 100,
   };
 }
 
@@ -47,6 +50,7 @@ export class TransfersController {
     @InjectDb() private readonly db: Db,
     private readonly paymentsService: PaymentsService,
     private readonly auth: AuthService,
+    private readonly quotes: QuoteService,
   ) {}
 
   private async owned(userId: string, id: string) {
@@ -113,7 +117,9 @@ export class TransfersController {
     const corridor = corridorFor(b.country);
     if (!corridor) throw new BadRequestException('Pays de destination non desservi');
 
-    const q = quoteCents(toEuroCents(dto.sendAmount), corridor.currency);
+    const funding = dto.fundingMethod ?? 'MOBILE_MONEY';
+    const payerCountry = funding === 'MOBILE_MONEY' ? countryFromPhone(dto.payerPhone) ?? user.country : user.country;
+    const q = await this.quotes.quoteCents(toEuroCents(dto.sendAmount), corridor.currency, funding, payerCountry);
 
     // Plafond glissant sur 30 jours
     const [{ sent }] = await this.db
@@ -140,9 +146,12 @@ export class TransfersController {
         beneficiarySnapshot: snapshot,
         sendCents: q.sendCents,
         feeCents: q.feeCents,
+        commissionCents: q.commissionCents,
+        processingCents: q.processingCents,
         totalCents: q.totalCents,
+        fundingMethod: dto.fundingMethod ?? null,
         rate: String(q.rate),
-        receiveAmount: q.receiveAmount,
+        receiveAmount: String(q.receiveAmount),
         receiveCurrency: q.receiveCurrency,
       })
       .returning();
@@ -160,6 +169,10 @@ export class TransfersController {
       throw new BadRequestException('Ce devis a expiré, recommencez l’envoi');
     }
     await this.auth.verifyPin(u.sub, dto.pin);
+    // Les frais ont été calculés pour un moyen de paiement : on n'en change pas après coup.
+    if (t.fundingMethod && t.fundingMethod !== dto.fundingMethod) {
+      throw new BadRequestException('Le moyen de paiement a changé : recommencez l’envoi pour recalculer les frais');
+    }
 
     if (dto.fundingMethod === 'WALLET') {
       let debited = false;

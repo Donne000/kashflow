@@ -1,26 +1,33 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router, useFocusEffect } from 'expo-router';
-import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Text, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { CountryPicker, PickerItem } from '../../components/CountryPicker';
 import { SelectCard } from '../../components/kit';
-import { Button, ErrorBanner, Field, Screen, StepBar } from '../../components/ui';
+import { Button, ErrorBanner, Screen, StepBar } from '../../components/ui';
 import { Corridor, MoneyApi } from '../../lib/api';
-import { FLAGS, METHOD_LABEL } from '../../lib/format';
+import { currencyLabel, METHOD_LABEL } from '../../lib/format';
 import { useSend } from '../../lib/send';
-import { colors, space, type } from '../../theme';
+import { colors, radius, space, type } from '../../theme';
 
-/** 05 — Choisir le pays (Étape 1 sur 5) */
+/** Pays mis en avant : Afrique (Mobile Money instantané) puis Europe et Amérique du Nord. */
+const POPULAR = ['BJ', 'CI', 'SN', 'TG', 'CM', 'BF', 'FR', 'BE', 'DE', 'IT', 'ES', 'GB', 'CH', 'US', 'CA'];
+
+const subtitle = (c: Corridor) =>
+  `${currencyLabel(c.currency)} · ${c.methods.map((m) => METHOD_LABEL[m]).join(', ')}${c.instant ? ' · en quelques minutes' : ' · 1 à 2 jours'}`;
+
+/** 05 — Choisir le pays (Étape 1 sur 5) : tous les pays du monde. */
 export default function ChooseCountry() {
   const send = useSend();
   const [corridors, setCorridors] = useState<Corridor[] | null>(null);
-  const [query, setQuery] = useState('');
+  const [picker, setPicker] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     MoneyApi.corridors()
       .then((c) => {
         setCorridors(c);
-        if (!send.corridor) send.set({ corridor: c[0] });
+        if (!send.corridor) send.set({ corridor: c.find((x) => x.country === 'BJ') ?? c[0] });
       })
       .catch((e) => setError(e.message));
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -34,47 +41,84 @@ export default function ChooseCountry() {
     }, []),
   );
 
-  const list = (corridors ?? []).filter((c) => c.name.toLowerCase().includes(query.trim().toLowerCase()));
+  const popular = useMemo(
+    () => POPULAR.map((code) => corridors?.find((c) => c.country === code)).filter(Boolean) as Corridor[],
+    [corridors],
+  );
+  const items = useMemo<PickerItem[]>(() => {
+    if (!corridors) return [];
+    const pop = popular.map((c) => ({ code: c.country, name: c.name, flag: c.flag, subtitle: subtitle(c), region: 'Pays fréquents' }));
+    const all = [...corridors]
+      .sort((a, b) => a.name.localeCompare(b.name, 'fr'))
+      .map((c) => ({ code: c.country, name: c.name, flag: c.flag, subtitle: subtitle(c), region: 'Tous les pays' }));
+    return [...pop, ...all];
+  }, [corridors, popular]);
+
+  const selected = send.corridor;
+  const choose = (c: Corridor) => send.set({ corridor: c, beneficiary: null });
 
   return (
-    <Screen
-      footer={
-        <Button
-          title="Continuer"
-          disabled={!send.corridor || send.corridor.currency !== 'XOF'}
-          onPress={() => router.push('/send/amount')}
-        />
-      }
-    >
+    <Screen footer={<Button title="Continuer" disabled={!selected} onPress={() => router.push('/send/amount')} />}>
       <Text style={[type.h3, { color: colors.text, textAlign: 'center', marginTop: space.sm }]}>Envoyer de l'argent</Text>
       <StepBar step={1} total={5} />
       <Text style={[type.h2, { color: colors.text }]}>Où envoyez-vous ?</Text>
-      <Field
-        label="Rechercher"
-        value={query}
-        onChangeText={setQuery}
-        placeholder="Rechercher un pays"
-        left={<Ionicons name="search" size={18} color={colors.muted} />}
-      />
+      <Pressable style={styles.search} onPress={() => setPicker(true)} accessibilityRole="search">
+        <Ionicons name="search" size={18} color={colors.muted} />
+        <Text style={[type.body, { color: colors.muted, flex: 1 }]}>Rechercher parmi tous les pays du monde</Text>
+      </Pressable>
       <ErrorBanner message={error} />
-      <Text style={[type.caption, { color: colors.muted }]}>PAYS DISPONIBLES</Text>
       {!corridors && !error ? <ActivityIndicator color={colors.primary} /> : null}
+
+      {selected && !POPULAR.includes(selected.country) ? (
+        <SelectCard
+          selected
+          onPress={() => setPicker(true)}
+          left={<Text style={{ fontSize: 26 }}>{selected.flag}</Text>}
+          title={selected.name}
+          subtitle={subtitle(selected)}
+        />
+      ) : null}
+
+      <Text style={[type.caption, { color: colors.muted }]}>PAYS FRÉQUENTS</Text>
       <View style={{ gap: space.sm }}>
-        {list.map((c) => {
-          const soon = c.currency !== 'XOF';
-          return (
-            <SelectCard
-              key={c.country}
-              selected={send.corridor?.country === c.country}
-              onPress={() => send.set({ corridor: c, beneficiary: null })}
-              disabled={soon}
-              left={<Text style={{ fontSize: 26 }}>{FLAGS[c.country]}</Text>}
-              title={c.name}
-              subtitle={soon ? 'Bientôt disponible' : `F CFA · ${c.methods.map((m) => METHOD_LABEL[m]).join(', ')}`}
-            />
-          );
-        })}
+        {popular.map((c) => (
+          <SelectCard
+            key={c.country}
+            selected={selected?.country === c.country}
+            onPress={() => choose(c)}
+            left={<Text style={{ fontSize: 26 }}>{c.flag}</Text>}
+            title={c.name}
+            subtitle={subtitle(c)}
+          />
+        ))}
       </View>
+      <Button title={`Voir les ${corridors?.length ?? ''} pays`} variant="secondary" onPress={() => setPicker(true)} />
+
+      <CountryPicker
+        visible={picker}
+        title="Pays de destination"
+        items={items}
+        selected={selected?.country}
+        onSelect={(it) => {
+          const c = corridors?.find((x) => x.country === it.code);
+          if (c) choose(c);
+        }}
+        onClose={() => setPicker(false)}
+      />
     </Screen>
   );
 }
+
+const styles = StyleSheet.create({
+  search: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.sm,
+    minHeight: 50,
+    paddingHorizontal: space.lg,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+  },
+});

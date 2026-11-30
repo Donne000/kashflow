@@ -59,10 +59,15 @@ test('envoi complet par carte, puis par wallet, échec de versement remboursé',
 
   // --- Transfert + paiement carte ---
   assert.equal((await call('POST', '/transfers', { beneficiaryId: b.body.id, sendAmount: 5 }, tk)).status, 400);
-  const t = await call('POST', '/transfers', { beneficiaryId: b.body.id, sendAmount: 100 }, tk);
+  const t = await call('POST', '/transfers', { beneficiaryId: b.body.id, sendAmount: 100, fundingMethod: 'CARD' }, tk);
   assert.equal(t.status, 201, JSON.stringify(t.body));
   assert.equal(t.body.receiveAmount, 65596);
-  assert.equal(t.body.total, 101.99);
+  const qCard = (await call('GET', '/quote?amount=100&currency=XOF&funding=CARD')).body;
+  assert.equal(t.body.total, qCard.totalDebited, 'devis = transfert');
+  // Commission 2,5 % (min 0,99 €) + frais carte 5 % calculés pour que la commission reste nette.
+  assert.equal(t.body.commission, 2.5);
+  assert.equal(t.body.total, 107.9);
+  assert.equal((await call('POST', `/transfers/${t.body.id}/confirm`, { pin: '2580', fundingMethod: 'WALLET' }, tk)).status, 400, 'moyen de paiement changé');
   assert.match(t.body.reference, /^KF-\d{6}-[A-Z0-9]{6}$/);
   assert.equal((await call('GET', `/transfers/${t.body.id}`, null, other)).status, 404, 'transfert d’un autre');
 
@@ -83,17 +88,23 @@ test('envoi complet par carte, puis par wallet, échec de versement remboursé',
   assert.equal((await call('POST', `/transfers/${t.body.id}/cancel`, null, tk)).status, 400);
 
   // --- Paiement refusé : le transfert reste payable ---
-  const t2 = await call('POST', '/transfers', { beneficiaryId: b.body.id, sendAmount: 20 }, tk);
-  const c2 = await call('POST', `/transfers/${t2.body.id}/confirm`, { pin: '2580', fundingMethod: 'MOBILE_MONEY', payerPhone: '+33612345678', payerOperator: 'ORANGE' }, tk);
+  const t2 = await call('POST', '/transfers', { beneficiaryId: b.body.id, sendAmount: 20, fundingMethod: 'MOBILE_MONEY', payerPhone: '+2290161000000' }, tk);
+  assert.equal(
+    (await call('POST', `/transfers/${t2.body.id}/confirm`, { pin: '2580', fundingMethod: 'MOBILE_MONEY', payerPhone: '+33612345678', payerOperator: 'ORANGE' }, tk)).status,
+    400,
+    'pas de Mobile Money en France',
+  );
+  const c2 = await call('POST', `/transfers/${t2.body.id}/confirm`, { pin: '2580', fundingMethod: 'MOBILE_MONEY', payerPhone: '+2290161000000', payerOperator: 'MTN' }, tk);
   assert.equal(c2.body.payment.currency, 'XOF');
-  assert.equal(c2.body.payment.amount, Math.ceil(2199 * 655.957 / 100));
+  assert.equal(c2.body.payment.amount, Math.ceil(Math.round(t2.body.total * 100) * 655.957 / 100));
   await call('POST', `/sandbox/pay/${c2.body.payment.id}/fail`);
   assert.equal((await call('GET', `/transfers/${t2.body.id}`, null, tk)).body.status, 'AWAITING_PAYMENT');
   assert.equal((await call('POST', `/transfers/${t2.body.id}/cancel`, null, tk)).body.status, 'CANCELLED');
 
   // --- Wallet ---
   assert.equal((await call('POST', '/transfers', { beneficiaryId: b.body.id, sendAmount: 30 }, tk)).status, 201);
-  const t3 = await call('POST', '/transfers', { beneficiaryId: b.body.id, sendAmount: 30 }, tk);
+  const t3 = await call('POST', '/transfers', { beneficiaryId: b.body.id, sendAmount: 30, fundingMethod: 'WALLET' }, tk);
+  assert.equal(t3.body.total, 30.99, 'wallet : commission minimum seule, sans frais de paiement');
   assert.equal((await call('POST', `/transfers/${t3.body.id}/confirm`, { pin: '2580', fundingMethod: 'WALLET' }, tk)).status, 400, 'solde insuffisant');
 
   const top = await call('POST', '/wallet/topup', { amount: 50, method: 'CARD' }, tk);
@@ -109,16 +120,16 @@ test('envoi complet par carte, puis par wallet, échec de versement remboursé',
   ]);
   assert.ok([r1.status, r2.status].includes(200));
   await waitStatus(tk, t3.body.id, 'DELIVERED');
-  assert.equal((await call('GET', '/wallet', null, tk)).body.balance, 18.01);
+  assert.equal((await call('GET', '/wallet', null, tk)).body.balance, 19.01);
 
   // --- Échec de versement (numéro finissant par 0000) → remboursement wallet ---
   const bad = await call('POST', '/beneficiaries', { firstName: 'Koffi', lastName: 'Mensah', country: 'BJ', method: 'MOBILE_MONEY', operator: 'MOOV', phone: '+2290190000000' }, tk);
-  const t4 = await call('POST', '/transfers', { beneficiaryId: bad.body.id, sendAmount: 10 }, tk);
+  const t4 = await call('POST', '/transfers', { beneficiaryId: bad.body.id, sendAmount: 10, fundingMethod: 'CARD' }, tk);
   const c4 = await call('POST', `/transfers/${t4.body.id}/confirm`, { pin: '2580', fundingMethod: 'CARD' }, tk);
   await call('POST', `/sandbox/pay/${c4.body.payment.id}/succeed`);
   const failed = await waitStatus(tk, t4.body.id, 'FAILED');
   assert.ok(failed.failureReason);
-  assert.equal((await call('GET', '/wallet', null, tk)).body.balance, 30, '18,01 + 11,99 remboursés');
+  assert.equal((await call('GET', '/wallet', null, tk)).body.balance, Math.round((19.01 + t4.body.total) * 100) / 100, 'total remboursé');
 
   // --- Virement bancaire : reste à verser manuellement ---
   const bank = await call('POST', '/beneficiaries', { firstName: 'Rachida', lastName: 'Dossou', country: 'BJ', method: 'BANK', bankName: 'Ecobank', accountNumber: 'BJ0610100100000012344440' }, tk);

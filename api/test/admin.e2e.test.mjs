@@ -74,11 +74,19 @@ test('KYC, décision admin, versement manuel, notifications', async () => {
   assert.equal((await call('POST', `/admin/transfers/${t.body.id}/delivered`, null, admin.token)).status, 400, 'déjà livré');
 
   // Échec manuel → remboursement
-  const t2 = await call('POST', '/transfers', { beneficiaryId: b.body.id, sendAmount: 10 }, u.token);
+  const t2 = await call('POST', '/transfers', { beneficiaryId: b.body.id, sendAmount: 10, fundingMethod: 'WALLET' }, u.token);
   await call('POST', `/transfers/${t2.body.id}/confirm`, { pin: '2580', fundingMethod: 'WALLET' }, u.token);
-  assert.equal((await call('GET', '/wallet', null, u.token)).body.balance, 16.02);
+  const afterT2 = Math.round((50 - t.body.total - t2.body.total) * 100) / 100;
+  assert.equal((await call('GET', '/wallet', null, u.token)).body.balance, afterT2);
   await call('POST', `/admin/transfers/${t2.body.id}/failed`, { reason: 'Compte bancaire clôturé' }, admin.token);
-  assert.equal((await call('GET', '/wallet', null, u.token)).body.balance, 28.01);
+  assert.equal((await call('GET', '/wallet', null, u.token)).body.balance, Math.round((afterT2 + t2.body.total) * 100) / 100);
+
+  // --- Commission réglable et gains ---
+  assert.equal((await call('PUT', '/admin/settings', { commissionPct: 99, commissionMinCents: 99 }, admin.token)).status, 400);
+  assert.equal((await call('PUT', '/admin/settings', { commissionPct: 2.5, commissionMinCents: 99 }, u.token)).status, 403);
+  const gains = (await call('GET', '/admin/earnings', null, admin.token)).body;
+  assert.ok(gains.allTime.commission >= 0.99, JSON.stringify(gains));
+  assert.equal(gains.settings.commissionPct, 2.5);
 
   // --- Notifications ---
   const n = await call('GET', '/notifications', null, u.token);

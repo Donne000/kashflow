@@ -12,6 +12,7 @@ import {
   NotFoundException,
   Param,
   Post,
+  Put,
   Query,
   UseGuards,
 } from '@nestjs/common';
@@ -23,6 +24,7 @@ import { kycSubmissions, transfers, users } from '../db/schema';
 import { publicTransfer } from '../money/transfers.controller';
 import { MoneyModule } from '../money/money.module';
 import { NotificationsService } from '../notifications/notifications.module';
+import { SettingsService } from '../rates/rates.module';
 import { PaymentsService } from '../payments/payments.service';
 
 @Injectable()
@@ -61,7 +63,60 @@ export class AdminController {
     @InjectDb() private readonly db: Db,
     private readonly payments: PaymentsService,
     private readonly notifier: NotificationsService,
+    private readonly settingsService: SettingsService,
   ) {}
+
+  // ---------- Commission et gains ----------
+
+  @Get('settings')
+  getSettings() {
+    return this.settingsService.fees();
+  }
+
+  @Put('settings')
+  async putSettings(@Body() body: { commissionPct?: number; commissionMinCents?: number }) {
+    const pct = Number(body?.commissionPct);
+    const min = Number(body?.commissionMinCents);
+    if (!Number.isFinite(pct) || pct < 0 || pct > 15) throw new BadRequestException('Commission entre 0 et 15 %');
+    if (!Number.isInteger(min) || min < 0 || min > 2000) throw new BadRequestException('Minimum entre 0 et 20 €');
+    return this.settingsService.setFees({ commissionPct: pct, commissionMinCents: min });
+  }
+
+  /** Ce que KASHFLOW a gagné (commissions des transferts payés), par période. */
+  @Get('earnings')
+  async earnings() {
+    const done = ['PAID', 'PAYOUT_PENDING', 'DELIVERED'] as const;
+    const startOfDay = new Date();
+    startOfDay.setHours(0, 0, 0, 0);
+    const startOfMonth = new Date(startOfDay.getFullYear(), startOfDay.getMonth(), 1);
+    const sum = (since?: Date) =>
+      this.db
+        .select({
+          n: sql<number>`count(*)::int`,
+          commission: sql<number>`coalesce(sum(${transfers.commissionCents}),0)::int`,
+          volume: sql<number>`coalesce(sum(${transfers.sendCents}),0)::int`,
+        })
+        .from(transfers)
+        .where(since ? and(inArray(transfers.status, [...done]), gte(transfers.paidAt, since)) : inArray(transfers.status, [...done]));
+    const [[today], [month], [all], [toPay]] = await Promise.all([
+      sum(startOfDay),
+      sum(startOfMonth),
+      sum(),
+      this.db
+        .select({ n: sql<number>`count(*)::int`, volume: sql<number>`coalesce(sum(${transfers.sendCents}),0)::int` })
+        .from(transfers)
+        .where(eq(transfers.status, 'PAID')),
+    ]);
+    const f = (r: { n: number; commission: number; volume: number }) => ({ transfers: r.n, commission: r.commission / 100, volume: r.volume / 100 });
+    return {
+      today: f(today),
+      month: f(month),
+      allTime: f(all),
+      // Argent encore dû aux bénéficiaires (versements manuels à faire) : à ne pas retirer.
+      owedToBeneficiaries: { transfers: toPay.n, amount: toPay.volume / 100 },
+      settings: await this.settingsService.fees(),
+    };
+  }
 
   @Get('stats')
   async stats() {
@@ -76,7 +131,7 @@ export class AdminController {
         .select({
           n: sql<number>`count(*)::int`,
           volume: sql<number>`coalesce(sum(${transfers.sendCents}),0)::int`,
-          fees: sql<number>`coalesce(sum(${transfers.feeCents}),0)::int`,
+          fees: sql<number>`coalesce(sum(${transfers.commissionCents}),0)::int`,
         })
         .from(transfers)
         .where(and(inArray(transfers.status, [...done]), gte(transfers.createdAt, since30))),

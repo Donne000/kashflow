@@ -84,6 +84,7 @@ test('parcours complet', async () => {
 
   const q = await call('GET', '/quote?amount=100&currency=XOF');
   assert.equal(q.body.receiveAmount, 65596);
-  assert.equal(q.body.totalDebited, 101.99);
+  assert.equal(q.body.totalDebited, 105.88, '100 € + 2,50 € de commission + frais Mobile Money');
+  assert.equal(q.body.commission, 2.5);
   assert.equal((await call('GET', '/quote?amount=5')).status, 400);
 });

@@ -7,6 +7,7 @@ import { ErrorBanner, Header, IconBadge, Screen } from '../../components/ui';
 import { MoneyApi } from '../../lib/api';
 import { eur } from '../../lib/format';
 import { useSend } from '../../lib/send';
+import { payerE164 } from '../../lib/countries';
 import { colors, space, type } from '../../theme';
 
 /** 11 — Confirmation sécurisée : saisie du code PIN, puis lancement du paiement. */
@@ -23,7 +24,7 @@ export default function Confirm() {
     MoneyApi.confirmTransfer(t.id, {
       pin: code,
       fundingMethod: send.funding,
-      payerPhone: send.funding === 'MOBILE_MONEY' ? send.payerPhone.replace(/[\s.-]/g, '') : undefined,
+      payerPhone: send.funding === 'MOBILE_MONEY' ? payerE164(send.payerPhone, send.payerCountry || 'BJ') : undefined,
       payerOperator: send.funding === 'MOBILE_MONEY' ? send.payerOperator : undefined,
     })
       .then(async ({ transfer, payment }) => {

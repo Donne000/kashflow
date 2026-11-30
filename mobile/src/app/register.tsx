@@ -3,6 +3,7 @@ import { router } from 'expo-router';
 import React, { useMemo, useState } from 'react';
 import { FlatList, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { PhoneField } from '../components/PhoneField';
 import { Button, ErrorBanner, Field, Header, Screen } from '../components/ui';
 import { AuthApi } from '../lib/api';
 import { RESIDENCE_COUNTRIES, ResidenceCountry, toE164 } from '../lib/countries';
@@ -117,19 +118,12 @@ export default function Register() {
         textContentType="emailAddress"
         error={email.length > 3 && !emailOk ? 'Adresse email invalide' : null}
       />
-      <Field
+      <PhoneField
         label="Téléphone"
         value={phone}
         onChangeText={setPhone}
-        keyboardType="phone-pad"
-        autoComplete="tel"
-        textContentType="telephoneNumber"
-        placeholder={country.code === 'BJ' ? '01 46 97 25 65' : country.code === 'FR' ? '6 12 34 56 21' : 'Votre numéro'}
-        left={
-          <Text style={type.body}>
-            {country.flag} {country.dial}
-          </Text>
-        }
+        country={country}
+        onChangeCountry={(c) => setCountry(RESIDENCE_COUNTRIES.find((x) => x.code === c.code) ?? country)}
       />
       <View style={{ gap: 6 }}>
         <Text style={styles.label}>Pays de résidence</Text>

@@ -2,6 +2,15 @@ import type { ReactNode } from 'react';
 
 export const eur = (n: number) => n.toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' });
 export const fcfa = (n: number) => `${Math.round(n).toLocaleString('fr-FR')} F CFA`;
+/** Montant dans n'importe quelle devise (F CFA, €, $, £…). */
+export function money(n: number, currency: string) {
+  if (currency === 'XOF' || currency === 'XAF') return fcfa(n);
+  try {
+    return Number(n).toLocaleString('fr-FR', { style: 'currency', currency });
+  } catch {
+    return `${n} ${currency}`;
+  }
+}
 export const dateTime = (iso: string | null) =>
   iso ? new Date(iso).toLocaleString('fr-FR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—';
 

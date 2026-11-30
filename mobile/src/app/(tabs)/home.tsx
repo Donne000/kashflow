@@ -19,7 +19,7 @@ export default function Home() {
   const { user, reloadUser } = useAuth();
   const send = useSend();
   const [rate, setRate] = useState(655.957);
-  const [fee, setFee] = useState(1.99);
+  const [fee, setFee] = useState(2.5);
   const [recent, setRecent] = useState<Transfer[]>([]);
   const [benefs, setBenefs] = useState<Beneficiary[]>([]);
   const [refreshing, setRefreshing] = useState(false);
@@ -29,7 +29,7 @@ export default function Home() {
     try {
       const q = await RatesApi.quote(100, 'XOF');
       setRate(q.rate);
-      setFee(q.fee);
+      setFee(q.commission);
     } catch {
       // On garde le taux officiel affiché par défaut.
     }
@@ -121,7 +121,7 @@ export default function Home() {
           <Text style={styles.corridorText}>🇫🇷  France → Bénin  🇧🇯</Text>
           <Text style={styles.rate}>1 € = {nf(rate)} F CFA</Text>
           <Text style={[type.bodySmall, { color: colors.onPrimaryMuted }]}>
-            Taux officiel · frais dès {nf(fee, 2)} €
+            Taux officiel · frais KASHFLOW {nf(fee, 2)} € pour 100 € · envoi dans 200+ pays
           </Text>
           <Pressable style={styles.sendBtn} onPress={() => router.push('/(tabs)/send')}>
             <Text style={[type.button, { color: colors.text }]}>Envoyer →</Text>

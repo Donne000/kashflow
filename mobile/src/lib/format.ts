@@ -1,17 +1,31 @@
 import { colors } from '../theme';
 import type { Beneficiary, TransferStatus } from './api';
+import { ALL_COUNTRIES } from './all-countries';
 
 export const eur = (n: number) =>
   n.toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' });
 export const fcfa = (n: number) => `${Math.round(n).toLocaleString('fr-FR')} F CFA`;
-export const amountIn = (n: number, currency: string) => (currency === 'EUR' ? eur(n) : currency === 'XOF' ? fcfa(n) : `${n.toLocaleString('fr-FR')} ${currency}`);
+/** Montant dans n'importe quelle devise : « 65 596 F CFA », « 120,50 $US », « 98,20 £GB »… */
+export function amountIn(n: number, currency: string) {
+  if (currency === 'XOF' || currency === 'XAF') return fcfa(n);
+  try {
+    return n.toLocaleString('fr-FR', { style: 'currency', currency });
+  } catch {
+    return `${n.toLocaleString('fr-FR')} ${currency}`;
+  }
+}
+/** Nom court de la devise pour les taux : « F CFA », « $ », « € »… */
+export const currencyLabel = (c: string) => (c === 'XOF' || c === 'XAF' ? 'F CFA' : c);
+export function rateLabel(rate: number, currency: string) {
+  const digits = rate >= 100 ? 2 : 4;
+  return `1 € = ${rate.toLocaleString('fr-FR', { maximumFractionDigits: digits })} ${currencyLabel(currency)}`;
+}
 
-export const FLAGS: Record<string, string> = {
-  BJ: '🇧🇯', CI: '🇨🇮', SN: '🇸🇳', TG: '🇹🇬', NG: '🇳🇬', FR: '🇫🇷', BE: '🇧🇪', IT: '🇮🇹', ES: '🇪🇸', DE: '🇩🇪', CH: '🇨🇭', LU: '🇱🇺', NL: '🇳🇱', PT: '🇵🇹', GB: '🇬🇧',
-};
+/** Drapeau de chaque pays du monde. */
+export const FLAGS: Record<string, string> = Object.fromEntries(ALL_COUNTRIES.map((c) => [c.code, c.flag]));
 
 export const OPERATOR_LABEL: Record<string, string> = {
-  MTN: 'MTN MoMo', MOOV: 'Moov Money', CELTIIS: 'Celtiis Cash', ORANGE: 'Orange Money', WAVE: 'Wave', FREE: 'Free Money', TMONEY: 'T-Money',
+  MTN: 'MTN MoMo', MOOV: 'Moov Money', CELTIIS: 'Celtiis Cash', ORANGE: 'Orange Money', WAVE: 'Wave', FREE: 'Free Money / Yas', TMONEY: 'T-Money / Mixx',
 };
 
 export const METHOD_LABEL = { MOBILE_MONEY: 'Mobile Money', BANK: 'Virement bancaire', CASH: 'Retrait en espèces' } as const;

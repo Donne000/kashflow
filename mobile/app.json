@@ -44,6 +44,13 @@
           "image": "./assets/splash-icon.png",
           "imageWidth": 120
         }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#0F3D3E",
+          "defaultChannel": "kashflow"
+        }
       ]
     ],
     "experiments": {

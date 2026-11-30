@@ -123,6 +123,8 @@ export type AdminTransfer = {
   status: 'AWAITING_PAYMENT' | 'PAID' | 'PAYOUT_PENDING' | 'DELIVERED' | 'FAILED' | 'CANCELLED';
   sendAmount: number;
   fee: number;
+  commission?: number;
+  processingFee?: number;
   total: number;
   receiveAmount: number;
   receiveCurrency: string;
@@ -155,4 +157,14 @@ export type AdminUser = {
   phoneVerified: boolean;
   isAdmin: boolean;
   createdAt: string;
+};
+
+export type FeeSettings = { commissionPct: number; commissionMinCents: number };
+type Period = { transfers: number; commission: number; volume: number };
+export type Earnings = {
+  today: Period;
+  month: Period;
+  allTime: Period;
+  owedToBeneficiaries: { transfers: number; amount: number };
+  settings: FeeSettings;
 };

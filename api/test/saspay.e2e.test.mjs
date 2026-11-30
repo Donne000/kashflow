@@ -54,7 +54,7 @@ async function waitStatus(tk, id, wanted) {
 test('SasPay : Mobile Money push → webhook signé → versement automatique → livré', async () => {
   const tk = await user();
   const b = await call('POST', '/beneficiaries', { firstName: 'Mariette', lastName: 'Hounsou', country: 'BJ', method: 'MOBILE_MONEY', operator: 'MTN', phone: '+2290197454512' }, tk);
-  const t = await call('POST', '/transfers', { beneficiaryId: b.body.id, sendAmount: 100 }, tk);
+  const t = await call('POST', '/transfers', { beneficiaryId: b.body.id, sendAmount: 100, fundingMethod: 'MOBILE_MONEY', payerPhone: '+2290146972565' }, tk);
 
   const before = (await mockLog()).length;
   const c = await call('POST', `/transfers/${t.body.id}/confirm`, { pin: '2580', fundingMethod: 'MOBILE_MONEY', payerPhone: '+2290146972565', payerOperator: 'MTN' }, tk);
@@ -62,7 +62,9 @@ test('SasPay : Mobile Money push → webhook signé → versement automatique �
   assert.equal(c.body.payment.checkoutUrl, null, 'MTN Bénin = push, pas de redirection');
 
   const sp = await last('/payments/softpay/');
-  assert.equal(sp.body.amount, '66902.00', '101,99 € × 655,957 = 66 901,05 → arrondi supérieur');
+  // 100 € + 2,50 € de commission + frais Mobile Money Bénin (2,2 % + 0,20 €) = 105,02 € → F CFA arrondis au supérieur
+  assert.equal(t.body.total, 105.02);
+  assert.equal(sp.body.amount, `${Math.ceil(10502 * 655.957 / 100)}.00`);
   assert.equal(sp.body.currency, 'XOF');
   assert.equal(sp.body.country, 'BJ');
   assert.equal(sp.body.network, 'mtn_bj');
@@ -99,7 +101,8 @@ test('SasPay : carte via page hébergée, confirmation par vérification de stat
   assert.equal(top.status, 201, JSON.stringify(top.body));
   assert.match(top.body.checkoutUrl, /^https:\/\/checkout\.saspay\.test\//);
   const cs = await last('/checkout-sessions/');
-  assert.equal(cs.body.amount, '13120.00');
+  // 20 € + frais carte 5 % = 21,06 € ; le wallet est crédité de 20 €
+  assert.equal(cs.body.amount, `${Math.ceil(2106 * 655.957 / 100)}.00`);
   assert.equal(cs.body.currency, 'XOF');
   assert.ok(cs.body.return_url.endsWith('/payment-return'));
 
@@ -114,7 +117,7 @@ test('SasPay : carte via page hébergée, confirmation par vérification de stat
 test('SasPay : versement refusé → transfert échoué et remboursé', async () => {
   const tk = await user();
   const b = await call('POST', '/beneficiaries', { firstName: 'Koffi', lastName: 'Mensah', country: 'BJ', method: 'MOBILE_MONEY', operator: 'MOOV', phone: '+2290190000001' }, tk);
-  const t = await call('POST', '/transfers', { beneficiaryId: b.body.id, sendAmount: 10 }, tk);
+  const t = await call('POST', '/transfers', { beneficiaryId: b.body.id, sendAmount: 10, fundingMethod: 'MOBILE_MONEY', payerPhone: '+2290146972565' }, tk);
   const c = await call('POST', `/transfers/${t.body.id}/confirm`, { pin: '2580', fundingMethod: 'MOBILE_MONEY', payerPhone: '+2290146972565', payerOperator: 'MOOV' }, tk);
   const sp = await last('/payments/softpay/');
   assert.equal(sp.body.network, 'moov_bj');
@@ -124,6 +127,6 @@ test('SasPay : versement refusé → transfert échoué et remboursé', async ()
   await webhook('transaction.failed', { id: po.resId, status: 'FAILED' });
   const f = await waitStatus(tk, t.body.id, 'FAILED');
   assert.ok(f.failureReason);
-  assert.equal((await call('GET', '/wallet', null, tk)).body.balance, 11.99);
+  assert.equal((await call('GET', '/wallet', null, tk)).body.balance, t.body.total);
   assert.ok(c.body.payment);
 });
