@@ -3,7 +3,8 @@ import { Injectable, Logger } from '@nestjs/common';
 /**
  * Envoi des e-mails (codes de vérification, mot de passe oublié).
  * - EMAIL_PROVIDER=console (par défaut) : le message est affiché dans les logs du serveur.
- * - EMAIL_PROVIDER=brevo : envoi via l'API Brevo (BREVO_API_KEY), expéditeur EMAIL_FROM.
+ * - EMAIL_PROVIDER=resend : API Resend (RESEND_API_KEY), expéditeur EMAIL_FROM (ex. noreply@kashflow.pro).
+ * - EMAIL_PROVIDER=brevo : API Brevo (BREVO_API_KEY).
  */
 @Injectable()
 export class EmailService {
@@ -15,6 +16,25 @@ export class EmailService {
       this.logger.log(`[DEV] E-mail vers ${to.email} : ${text}`);
       return;
     }
+    const fromEmail = process.env.EMAIL_FROM || 'noreply@kashflow.pro';
+    const fromName = process.env.EMAIL_FROM_NAME || 'KASHFLOW';
+    if (provider === 'resend') {
+      const key = process.env.RESEND_API_KEY;
+      if (!key) throw new Error('RESEND_API_KEY manquante');
+      const res = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ from: `${fromName} <${fromEmail}>`, to: [to.email], subject, html, text }),
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (!res.ok) {
+        const body = await res.text().catch(() => '');
+        this.logger.error(`Resend ${res.status} : ${body.slice(0, 300)}`);
+        throw new Error("L'e-mail n'a pas pu être envoyé");
+      }
+      this.logger.log(`E-mail envoyé à ${maskEmail(to.email)}`);
+      return;
+    }
     if (provider !== 'brevo') throw new Error(`Fournisseur e-mail "${provider}" non configuré`);
     const key = process.env.BREVO_API_KEY;
     if (!key) throw new Error('BREVO_API_KEY manquante');
@@ -22,7 +42,7 @@ export class EmailService {
       method: 'POST',
       headers: { 'api-key': key, 'content-type': 'application/json', accept: 'application/json' },
       body: JSON.stringify({
-        sender: { name: process.env.EMAIL_FROM_NAME || 'KASHFLOW', email: process.env.EMAIL_FROM || "" },
+        sender: { name: fromName, email: fromEmail },
         to: [{ email: to.email, ...(to.name ? { name: to.name } : {}) }],
         subject,
         htmlContent: html,
