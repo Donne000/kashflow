@@ -37,7 +37,7 @@ export default function ForgotPassword() {
           Réinitialisez votre{'\n'}mot de passe
         </Text>
         <Text style={[type.body, { textAlign: 'center', color: colors.muted }]}>
-          Indiquez l'email ou le numéro de votre compte.{'\n'}Nous vous enverrons un code par SMS.
+          Indiquez l'email ou le numéro de votre compte.{'\n'}Nous vous enverrons un code par e-mail.
         </Text>
       </View>
       <ErrorBanner message={error} />

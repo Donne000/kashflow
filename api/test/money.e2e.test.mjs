@@ -28,7 +28,7 @@ async function newUser() {
   });
   assert.equal(reg.status, 201, JSON.stringify(reg.body));
   await sleep(200);
-  const code = [...readFileSync(LOG, 'utf8').matchAll(new RegExp(`SMS vers \\${phone} : KASHFLOW : votre code est (\\d{6})`, 'g'))].at(-1)[1];
+  const code = [...readFileSync(LOG, 'utf8').matchAll(new RegExp(`E-mail vers ${`money${rnd}@kashflow.dev`.replace(/[.+]/g, (c) => '\\' + c)} : .*?Code : (\\d{6})`, 'g'))].at(-1)[1];
   const v = await call('POST', '/auth/verify-phone', { userId: reg.body.userId, code });
   await call('POST', '/auth/pin', { pin: '2580' }, v.body.accessToken);
   return v.body.accessToken;

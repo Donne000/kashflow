@@ -36,7 +36,7 @@ async function user() {
   const phone = `+3367${rnd}`;
   const reg = await call('POST', '/auth/register', { firstName: 'Awa', lastName: 'Sossou', email: `sas${rnd}@kashflow.dev`, phone, country: 'FR', password: 'Kashflow2026' });
   await sleep(200);
-  const code = [...readFileSync(LOG, 'utf8').matchAll(new RegExp(`SMS vers \\${phone} : KASHFLOW : votre code est (\\d{6})`, 'g'))].at(-1)[1];
+  const code = [...readFileSync(LOG, 'utf8').matchAll(new RegExp(`E-mail vers ${`sas${rnd}@kashflow.dev`.replace(/[.+]/g, (c) => '\\' + c)} : .*?Code : (\\d{6})`, 'g'))].at(-1)[1];
   const v = await call('POST', '/auth/verify-phone', { userId: reg.body.userId, code });
   await call('POST', '/auth/pin', { pin: '2580' }, v.body.accessToken);
   return v.body.accessToken;

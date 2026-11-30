@@ -15,6 +15,7 @@ import { Db, InjectDb } from '../db/db.module';
 import { OtpPurpose, otps, refreshTokens, User, users } from '../db/schema';
 import { RegisterDto } from './dto';
 import { SmsService } from './sms.service';
+import { codeEmail, EmailService, maskEmail } from './email.service';
 
 const OTP_TTL_MS = 10 * 60 * 1000;
 const OTP_MAX_ATTEMPTS = 5;
@@ -33,6 +34,11 @@ export function toPublicUser(u: User): PublicUser {
 }
 
 /** +33612345621 → +336 •• •• 56 21 */
+/** Canal des codes de vérification : e-mail (gratuit, par défaut) ou SMS. */
+export function otpChannel(): 'email' | 'sms' {
+  return process.env.OTP_CHANNEL === 'sms' ? 'sms' : 'email';
+}
+
 export function maskPhone(phone: string): string {
   return `${phone.slice(0, 4)} •• •• ${phone.slice(-4, -2)} ${phone.slice(-2)}`;
 }
@@ -50,6 +56,7 @@ export class AuthService {
     @InjectDb() private readonly db: Db,
     private readonly jwt: JwtService,
     private readonly sms: SmsService,
+    private readonly email: EmailService,
   ) {}
 
   private hmac(value: string) {
@@ -99,7 +106,28 @@ export class AuthService {
         expiresAt: new Date(Date.now() + OTP_TTL_MS),
       });
     });
-    await this.sms.send(user.phone, `KASHFLOW : votre code est ${code}. Il expire dans 10 minutes.`);
+    if (otpChannel() === 'sms') {
+      await this.sms.send(user.phone, `KASHFLOW : votre code est ${code}. Il expire dans 10 minutes.`);
+      return;
+    }
+    const intro =
+      purpose === 'RESET_PASSWORD'
+        ? 'Voici votre code pour choisir un nouveau mot de passe KASHFLOW :'
+        : 'Bienvenue sur KASHFLOW ! Voici votre code pour activer votre compte :';
+    const { html, text } = codeEmail(user.firstName, intro, code);
+    await this.email.send(
+      { email: user.email, name: `${user.firstName} ${user.lastName}` },
+      purpose === 'RESET_PASSWORD' ? `${code} — votre code de réinitialisation KASHFLOW` : `${code} — votre code de vérification KASHFLOW`,
+      html,
+      text,
+    );
+  }
+
+  /** Où le code a été envoyé, masqué (« ma••••@gmail.com » ou « +229 •• •• 30 57 »). */
+  private destination(user: User) {
+    return otpChannel() === 'sms'
+      ? { channel: 'sms' as const, phoneMasked: maskPhone(user.phone), destinationMasked: maskPhone(user.phone) }
+      : { channel: 'email' as const, phoneMasked: maskEmail(user.email), destinationMasked: maskEmail(user.email) };
   }
 
   private async consumeOtp(userId: string, purpose: OtpPurpose, code: string) {
@@ -135,11 +163,13 @@ export class AuthService {
    * On se fonde sur le téléphone, vérifié par code SMS, et non sur l'e-mail (non vérifié).
    */
   private async ensureAdmin(user: User): Promise<User> {
-    const admins = (process.env.ADMIN_PHONES ?? '')
-      .split(',')
-      .map((p) => p.trim().replace(/[\s.-]/g, ''))
-      .filter(Boolean);
-    if (user.isAdmin || !user.phoneVerified || !admins.includes(user.phone)) return user;
+    const list = (v?: string) => (v ?? '').split(',').map((p) => p.trim().toLowerCase().replace(/[\s.-]/g, '')).filter(Boolean);
+    // On ne fait confiance qu'au moyen réellement vérifié par code : l'e-mail (mode e-mail) ou le téléphone (mode SMS).
+    const match =
+      otpChannel() === 'sms'
+        ? list(process.env.ADMIN_PHONES).includes(user.phone)
+        : list(process.env.ADMIN_EMAILS).includes(user.email.toLowerCase().replace(/[\s]/g, ''));
+    if (user.isAdmin || !user.phoneVerified || !match) return user;
     const [u] = await this.db.update(users).set({ isAdmin: true }).where(eq(users.id, user.id)).returning();
     return u;
   }
@@ -189,7 +219,7 @@ export class AuthService {
       throw e;
     }
     await this.issueOtp(user, 'VERIFY_PHONE');
-    return { userId: user.id, phoneMasked: maskPhone(user.phone) };
+    return { userId: user.id, ...this.destination(user) };
   }
 
   async verifyPhone(userId: string, code: string) {
@@ -208,7 +238,7 @@ export class AuthService {
     const user = await this.findUserById(userId);
     if (!user || user.phoneVerified) throw new BadRequestException('Aucune vérification en attente');
     await this.issueOtp(user, 'VERIFY_PHONE');
-    return { phoneMasked: maskPhone(user.phone) };
+    return this.destination(user);
   }
 
   async login(identifier: string, password: string) {
@@ -221,7 +251,7 @@ export class AuthService {
       return {
         status: 'PHONE_NOT_VERIFIED' as const,
         userId: user.id,
-        phoneMasked: maskPhone(user.phone),
+        ...this.destination(user),
       };
     }
     return { status: 'OK' as const, ...(await this.issueTokens(user)) };

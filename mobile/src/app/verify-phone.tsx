@@ -15,6 +15,7 @@ export default function VerifyPhone() {
   const { signIn } = useAuth();
   const [code, setCode] = useState('');
   const [masked, setMasked] = useState(phone ?? '');
+  const byEmail = masked.includes('@');
   const [seconds, setSeconds] = useState(RESEND_DELAY);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -58,12 +59,14 @@ export default function VerifyPhone() {
     <Screen footer={<Button title="Vérifier" onPress={() => verify()} loading={loading} disabled={code.length !== 6} />}>
       <Header title="Vérification" />
       <View style={{ marginTop: space.xl, gap: space.md }}>
-        <IconBadge name="phone-portrait-outline" />
+        <IconBadge name={byEmail ? 'mail-outline' : 'phone-portrait-outline'} />
         <Text style={[type.h2, { textAlign: 'center', color: colors.text, marginTop: space.md }]}>
-          Vérifiez votre numéro
+          {byEmail ? 'Vérifiez votre e-mail' : 'Vérifiez votre numéro'}
         </Text>
         <Text style={[type.body, { textAlign: 'center', color: colors.muted }]}>
-          Saisissez le code à 6 chiffres envoyé{'\n'}au {masked}
+          Saisissez le code à 6 chiffres envoyé{'\n'}
+          {byEmail ? `à ${masked}` : `au ${masked}`}
+          {byEmail ? '\nPensez à regarder dans les spams / courriers indésirables.' : ''}
         </Text>
       </View>
       <OtpInput
@@ -89,7 +92,7 @@ export default function VerifyPhone() {
           </Pressable>
         )}
         <Pressable onPress={() => router.replace('/register')} hitSlop={8}>
-          <Text style={[type.label, { color: colors.primary }]}>Modifier le numéro</Text>
+          <Text style={[type.label, { color: colors.primary }]}>{byEmail ? "Modifier l'e-mail" : 'Modifier le numéro'}</Text>
         </Pressable>
       </View>
     </Screen>

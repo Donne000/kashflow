@@ -54,7 +54,7 @@ export default function ResetPassword() {
     <Screen footer={<Button title="Enregistrer" onPress={submit} loading={loading} disabled={!valid} />}>
       <Header title="Nouveau mot de passe" />
       <Text style={[type.body, { color: colors.muted }]}>
-        Si un compte correspond à « {identifier} », un code à 6 chiffres vient d'être envoyé par SMS.
+        Si un compte correspond à « {identifier} », un code à 6 chiffres vient d'être envoyé par e-mail (pensez aux spams).
       </Text>
       <OtpInput value={code} onChange={setCode} error={!!error} />
       <ErrorBanner message={error} />

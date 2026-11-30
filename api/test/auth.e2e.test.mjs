@@ -19,7 +19,7 @@ async function call(method, path, body, token) {
   return { status: res.status, body: await res.json().catch(() => null) };
 }
 const lastCode = () => {
-  const m = [...readFileSync(LOG, 'utf8').matchAll(new RegExp(`SMS vers \\${phone} : KASHFLOW : votre code est (\\d{6})`, 'g'))];
+  const m = [...readFileSync(LOG, 'utf8').matchAll(new RegExp(`E-mail vers ${email.replace(/[.+]/g, (c) => '\\' + c)} : .*?Code : (\\d{6})`, 'g'))];
   return m.at(-1)?.[1];
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
