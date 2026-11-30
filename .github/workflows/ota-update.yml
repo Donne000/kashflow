@@ -1,0 +1,69 @@
+# Publie chaque modification de l'app mobile comme mise à jour « sans réinstallation ».
+# Les téléphones la récupèrent au lancement via l'API (/v1/updates/manifest).
+# Si la modification touche la partie native (nouveau module, permission, icône…),
+# rien n'est publié ici : c'est le workflow « APK Android » qui prend le relais.
+name: Mise à jour sans réinstallation
+
+on:
+  push:
+    branches: [main]
+    paths: ['mobile/**', '.github/workflows/ota-update.yml', '.github/scripts/ota-branch.sh']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ota-branch
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: mobile
+    env:
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+
+      - name: Dépendances
+        run: npm ci
+
+      - name: Vérification TypeScript
+        run: npx tsc --noEmit
+
+      - name: Compatibilité avec l'APK installé
+        id: check
+        run: |
+          RUNTIME=$(node -p "require('./app.json').expo.version")
+          CURRENT=$(npx @expo/fingerprint fingerprint:generate --platform android | node -pe 'JSON.parse(require("fs").readFileSync(0)).hash')
+          STORED=$(bash ../.github/scripts/ota-branch.sh read "$RUNTIME")
+          echo "runtime=$RUNTIME" >> "$GITHUB_OUTPUT"
+          if [ -z "$STORED" ]; then
+            echo "::notice::Pas encore d'APK pour la version $RUNTIME : cette modification sera dans le prochain APK."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          elif [ "$STORED" != "$CURRENT" ]; then
+            echo "::warning::Partie native modifiée : il faut un nouvel APK (augmenter la version dans mobile/app.json)."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Export de l'app
+        if: steps.check.outputs.ok == 'true'
+        run: npx expo export --platform android --output-dir ../ota-export
+
+      - name: Préparation et publication
+        if: steps.check.outputs.ok == 'true'
+        run: |
+          node scripts/build-update.mjs ../ota-export ../ota-out "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/ota"
+          bash ../.github/scripts/ota-branch.sh publish "${{ steps.check.outputs.runtime }}" ../ota-out

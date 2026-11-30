@@ -14,6 +14,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AuthProvider } from '../lib/auth';
 import { NotificationWatcher } from '../lib/notify';
 import { SendProvider } from '../lib/send';
+import { UpdateWatcher } from '../lib/updates';
 import { colors } from '../theme';
 
 SplashScreen.preventAutoHideAsync().catch(() => undefined);
@@ -38,6 +39,7 @@ export default function RootLayout() {
       <AuthProvider>
         <SendProvider>
         <NotificationWatcher />
+        <UpdateWatcher />
         <StatusBar style="dark" />
         <Stack
           screenOptions={{

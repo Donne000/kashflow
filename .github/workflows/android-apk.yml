@@ -1,12 +1,13 @@
-# Fabrique l'APK Android de l'app KASHFLOW à chaque modification de mobile/ sur main,
-# puis le publie dans « Releases » (et en artefact de l'exécution).
+# Fabrique l'APK Android de l'app KASHFLOW quand la partie native change
+# (nouveau module, permission, icône, version…), puis le publie dans « Releases ».
+# Les simples modifications de code passent par « Mise à jour sans réinstallation ».
 # Aucun compte Expo nécessaire : build local Gradle après « expo prebuild ».
 name: APK Android
 
 on:
   push:
     branches: [main]
-    paths: ['mobile/**', '.github/workflows/android-apk.yml']
+    paths: ['mobile/**', '.github/workflows/android-apk.yml', '.github/scripts/ota-branch.sh']
   workflow_dispatch:
 
 permissions:
@@ -23,6 +24,12 @@ jobs:
     defaults:
       run:
         working-directory: mobile
+    env:
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    outputs:
+      runtime: ${{ steps.native.outputs.runtime }}
+      fingerprint: ${{ steps.native.outputs.fingerprint }}
+      build: ${{ steps.native.outputs.build }}
     steps:
       - uses: actions/checkout@v4
 
@@ -45,10 +52,30 @@ jobs:
       - name: Vérification TypeScript
         run: npx tsc --noEmit
 
+      - name: La partie native a-t-elle changé ?
+        id: native
+        run: |
+          RUNTIME=$(node -p "require('./app.json').expo.version")
+          CURRENT=$(npx @expo/fingerprint fingerprint:generate --platform android | node -pe 'JSON.parse(require("fs").readFileSync(0)).hash')
+          STORED=$(bash ../.github/scripts/ota-branch.sh read "$RUNTIME")
+          echo "runtime=$RUNTIME" >> "$GITHUB_OUTPUT"
+          echo "fingerprint=$CURRENT" >> "$GITHUB_OUTPUT"
+          if [ "$STORED" = "$CURRENT" ] && [ "${{ github.event_name }}" != "workflow_dispatch" ]; then
+            echo "::notice::Partie native inchangée : pas de nouvel APK, la mise à jour arrive sans réinstallation."
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          elif [ -n "$STORED" ] && [ "$STORED" != "$CURRENT" ]; then
+            echo "::error::Partie native modifiée mais version $RUNTIME inchangée : augmente \"version\" dans mobile/app.json (ex. 1.0.1) pour ne pas casser les téléphones déjà installés."
+            exit 1
+          else
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Génération du projet Android
+        if: steps.native.outputs.build == 'true'
         run: npx expo prebuild --platform android --no-install --clean
 
       - name: Compilation de l'APK
+        if: steps.native.outputs.build == 'true'
         working-directory: mobile/android
         env:
           GRADLE_OPTS: -Xmx4g -Dorg.gradle.daemon=false
@@ -56,6 +83,7 @@ jobs:
         run: ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a --no-daemon
 
       - name: Renommage
+        if: steps.native.outputs.build == 'true'
         run: |
           VERSION=$(node -p "require('./app.json').expo.version")
           mkdir -p ../dist
@@ -63,11 +91,13 @@ jobs:
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
 
       - uses: actions/upload-artifact@v4
+        if: steps.native.outputs.build == 'true'
         with:
           name: kashflow-apk
           path: dist/*.apk
 
       - name: Publication dans Releases
+        if: steps.native.outputs.build == 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: apk-build-${{ github.run_number }}
@@ -78,3 +108,19 @@ jobs:
             Installation : télécharger le fichier .apk sur le téléphone et autoriser l'installation depuis cette source.
           files: dist/*.apk
           prerelease: true
+
+  record:
+    # Enregistre l'empreinte native de cet APK : les mises à jour sans réinstallation
+    # ne seront envoyées qu'aux téléphones ayant exactement cette partie native.
+    needs: build
+    if: needs.build.outputs.build == 'true'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: ota-branch
+      cancel-in-progress: false
+    env:
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Empreinte native
+        run: bash .github/scripts/ota-branch.sh fingerprint "${{ needs.build.outputs.runtime }}" "${{ needs.build.outputs.fingerprint }}"

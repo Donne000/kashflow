@@ -4,6 +4,7 @@ import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { AuthModule } from './auth/auth.module';
 import { HealthController } from './health.controller';
+import { UpdatesController } from './updates.controller';
 import { AdminModule } from './admin/admin.module';
 import { KycModule } from './kyc/kyc.module';
 import { MoneyModule } from './money/money.module';
@@ -29,7 +30,7 @@ import { UsersModule } from './users/users.module';
     KycModule,
     AdminModule,
   ],
-  controllers: [HealthController],
+  controllers: [HealthController, UpdatesController],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
 })
 export class AppModule {}

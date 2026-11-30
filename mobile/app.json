@@ -58,6 +58,15 @@
     },
     "extra": {
       "apiUrl": "https://kashflow-api-j6nb.onrender.com/v1"
+    },
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://kashflow-api-j6nb.onrender.com/v1/updates/manifest",
+      "enabled": true,
+      "checkAutomatically": "ON_LOAD",
+      "fallbackToCacheTimeout": 0
     }
   }
 }
