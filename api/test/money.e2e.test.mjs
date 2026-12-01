@@ -58,13 +58,13 @@ test('envoi complet par carte, puis par wallet, échec de versement remboursé',
   assert.equal((await call('GET', '/beneficiaries', null, other)).body.length, 0, 'isolation entre utilisateurs');
 
   // --- Transfert + paiement carte ---
-  assert.equal((await call('POST', '/transfers', { beneficiaryId: b.body.id, sendAmount: 5 }, tk)).status, 400);
+  assert.equal((await call('POST', '/transfers', { beneficiaryId: b.body.id, sendAmount: 4 }, tk)).status, 400);
   const t = await call('POST', '/transfers', { beneficiaryId: b.body.id, sendAmount: 100, fundingMethod: 'CARD' }, tk);
   assert.equal(t.status, 201, JSON.stringify(t.body));
   assert.equal(t.body.receiveAmount, 65596);
   const qCard = (await call('GET', '/quote?amount=100&currency=XOF&funding=CARD')).body;
   assert.equal(t.body.total, qCard.totalDebited, 'devis = transfert');
-  // Commission 2,5 % (min 0,99 €) + frais carte 5 % calculés pour que la commission reste nette.
+  // Commission 2,5 % (min 0,50 €) + frais carte 5 % calculés pour que la commission reste nette.
   assert.equal(t.body.commission, 2.5);
   assert.equal(t.body.total, 107.9);
   assert.equal((await call('POST', `/transfers/${t.body.id}/confirm`, { pin: '2580', fundingMethod: 'WALLET' }, tk)).status, 400, 'moyen de paiement changé');
@@ -104,7 +104,7 @@ test('envoi complet par carte, puis par wallet, échec de versement remboursé',
   // --- Wallet ---
   assert.equal((await call('POST', '/transfers', { beneficiaryId: b.body.id, sendAmount: 30 }, tk)).status, 201);
   const t3 = await call('POST', '/transfers', { beneficiaryId: b.body.id, sendAmount: 30, fundingMethod: 'WALLET' }, tk);
-  assert.equal(t3.body.total, 30.99, 'wallet : commission minimum seule, sans frais de paiement');
+  assert.equal(t3.body.total, 30.75, 'wallet : commission seule (2,5 %), sans frais de paiement');
   assert.equal((await call('POST', `/transfers/${t3.body.id}/confirm`, { pin: '2580', fundingMethod: 'WALLET' }, tk)).status, 400, 'solde insuffisant');
 
   const top = await call('POST', '/wallet/topup', { amount: 50, method: 'CARD' }, tk);
@@ -120,7 +120,7 @@ test('envoi complet par carte, puis par wallet, échec de versement remboursé',
   ]);
   assert.ok([r1.status, r2.status].includes(200));
   await waitStatus(tk, t3.body.id, 'DELIVERED');
-  assert.equal((await call('GET', '/wallet', null, tk)).body.balance, 19.01);
+  assert.equal((await call('GET', '/wallet', null, tk)).body.balance, 19.25);
 
   // --- Échec de versement (numéro finissant par 0000) → remboursement wallet ---
   const bad = await call('POST', '/beneficiaries', { firstName: 'Koffi', lastName: 'Mensah', country: 'BJ', method: 'MOBILE_MONEY', operator: 'MOOV', phone: '+2290190000000' }, tk);
@@ -129,7 +129,7 @@ test('envoi complet par carte, puis par wallet, échec de versement remboursé',
   await call('POST', `/sandbox/pay/${c4.body.payment.id}/succeed`);
   const failed = await waitStatus(tk, t4.body.id, 'FAILED');
   assert.ok(failed.failureReason);
-  assert.equal((await call('GET', '/wallet', null, tk)).body.balance, Math.round((19.01 + t4.body.total) * 100) / 100, 'total remboursé');
+  assert.equal((await call('GET', '/wallet', null, tk)).body.balance, Math.round((19.25 + t4.body.total) * 100) / 100, 'total remboursé');
 
   // --- Virement bancaire : reste à verser manuellement ---
   const bank = await call('POST', '/beneficiaries', { firstName: 'Rachida', lastName: 'Dossou', country: 'BJ', method: 'BANK', bankName: 'Ecobank', accountNumber: 'BJ0610100100000012344440' }, tk);
@@ -144,4 +144,11 @@ test('envoi complet par carte, puis par wallet, échec de versement remboursé',
 
   // --- Webhook non signé refusé ---
   assert.equal((await call('POST', '/webhooks/ikeepay', { status: 'success' })).status, 404);
+});
+
+test('minimum 5 € et commission minimum 0,50 €', async () => {
+  const q = (await call('GET', '/quote?amount=5&currency=XOF&funding=WALLET')).body;
+  assert.equal(q.commission, 0.5);
+  assert.equal(q.totalDebited, 5.5);
+  assert.equal((await call('GET', '/quote?amount=4.99&currency=XOF&funding=WALLET')).status, 400);
 });

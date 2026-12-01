@@ -100,7 +100,7 @@ test('KYC, décision admin, versement manuel, notifications', async () => {
   assert.equal((await call('PUT', '/admin/settings', { commissionPct: 99, commissionMinCents: 99 }, admin.token)).status, 400);
   assert.equal((await call('PUT', '/admin/settings', { commissionPct: 2.5, commissionMinCents: 99 }, u.token)).status, 403);
   const gains = (await call('GET', '/admin/earnings', null, admin.token)).body;
-  assert.ok(gains.allTime.commission >= 0.99, JSON.stringify(gains));
+  assert.ok(gains.allTime.commission >= 0.5, JSON.stringify(gains));
   assert.equal(gains.settings.commissionPct, 2.5);
 
   // --- Notifications ---

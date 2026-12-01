@@ -11,7 +11,7 @@ import { amountIn, currencyLabel, eur, rateLabel } from '../../lib/format';
 import { useSend } from '../../lib/send';
 import { colors, fonts, radius, space, type } from '../../theme';
 
-const MIN = 10;
+const MIN = 5;
 const MAX = 2000;
 
 /** 06 — Saisir le montant (Étape 2 sur 5) */

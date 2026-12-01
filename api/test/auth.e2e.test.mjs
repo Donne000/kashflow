@@ -86,7 +86,7 @@ test('parcours complet', async () => {
   assert.equal(q.body.receiveAmount, 65596);
   assert.equal(q.body.totalDebited, 105.88, '100 € + 2,50 € de commission + frais Mobile Money');
   assert.equal(q.body.commission, 2.5);
-  assert.equal((await call('GET', '/quote?amount=5')).status, 400);
+  assert.equal((await call('GET', '/quote?amount=4')).status, 400);
 });
 
 test('sécurité : verrou mot de passe, photo de profil, en-têtes, corps trop gros', async () => {

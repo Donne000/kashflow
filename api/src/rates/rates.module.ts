@@ -37,7 +37,7 @@ const PEGGED: Record<string, number> = { EUR: 1, XOF: XOF_PER_EUR, XAF: XOF_PER_
 /** Devises sans centimes : montant reçu arrondi à l'unité. */
 const ZERO_DECIMALS = new Set(['XOF', 'XAF', 'KMF', 'GNF', 'RWF', 'UGX', 'JPY', 'KRW', 'VND', 'CLP', 'PYG', 'BIF', 'DJF', 'MGA', 'VUV', 'XPF', 'ISK', 'IDR', 'HUF', 'KZT']);
 
-export const MIN_CENTS = 1_000;
+export const MIN_CENTS = 500;
 export const MAX_CENTS = 200_000;
 export const MONTHLY_LIMIT_CENTS = 1_000_000;
 
@@ -108,7 +108,7 @@ export function processingCents(baseCents: number, funding: Funding, payerCountr
 // ---------------- Réglages (commission) ----------------
 
 export type FeeSettings = { commissionPct: number; commissionMinCents: number };
-const DEFAULT_SETTINGS: FeeSettings = { commissionPct: 2.5, commissionMinCents: 99 };
+const DEFAULT_SETTINGS: FeeSettings = { commissionPct: 2.5, commissionMinCents: 50 };
 
 @Injectable()
 export class SettingsService {

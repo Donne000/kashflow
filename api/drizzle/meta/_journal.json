@@ -57,6 +57,13 @@
       "when": 1796046248134,
       "tag": "0007_merchant_links",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796046249134,
+      "tag": "0008_min_5_euros",
+      "breakpoints": true
     }
   ]
 }

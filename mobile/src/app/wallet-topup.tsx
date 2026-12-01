@@ -28,7 +28,7 @@ export default function WalletTopup() {
 
   const country = countryByCode(countryCode)!;
   const value = Number(amount.replace(',', '.'));
-  const amountOk = value >= 10 && value <= 2000;
+  const amountOk = value >= 5 && value <= 2000;
   const fullPhone = toE164(phone, country.dial);
   const valid = amountOk && (method === 'CARD' || (phone.replace(/\D/g, '').length >= 8 && !!operator));
 
@@ -102,7 +102,7 @@ export default function WalletTopup() {
         value={amount}
         onChangeText={(v) => setAmount(v.replace(/[^\d.,]/g, ''))}
         keyboardType="decimal-pad"
-        error={amount && !amountOk ? 'Entre 10 € et 2 000 €' : null}
+        error={amount && !amountOk ? 'Entre 5 € et 2 000 €' : null}
       />
       <View style={{ gap: space.sm }}>
         <SelectCard

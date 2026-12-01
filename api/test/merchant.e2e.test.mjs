@@ -52,7 +52,7 @@ test('lien de paiement : création, paiement par le client, crédit du vendeur, 
 
   const q = await call('GET', '/payment-requests/quote?amount=100', null, m.token);
   assert.deepEqual(q.body, { amount: 100, commission: 2.5, net: 97.5 });
-  assert.equal((await call('POST', '/payment-requests', { amount: 5, description: 'Trop petit' }, m.token)).status, 400);
+  assert.equal((await call('POST', '/payment-requests', { amount: 4, description: 'Trop petit' }, m.token)).status, 400);
   const r = await call('POST', '/payment-requests', { amount: 100, description: 'Robe wax <b>taille M</b>' }, m.token);
   assert.equal(r.status, 201, JSON.stringify(r.body));
   assert.equal(r.body.net, 97.5);

@@ -16,7 +16,7 @@ export default function NewPaymentRequest() {
   const [error, setError] = useState<string | null>(null);
 
   const value = Number(amount.replace(',', '.'));
-  const amountOk = value >= 10 && value <= 2000;
+  const amountOk = value >= 5 && value <= 2000;
   const valid = amountOk && description.trim().length >= 2;
 
   useEffect(() => {
@@ -57,7 +57,7 @@ export default function NewPaymentRequest() {
         onChangeText={(v) => setAmount(v.replace(/[^\d.,]/g, ''))}
         keyboardType="decimal-pad"
         placeholder="Ex. 45"
-        error={amount && !amountOk ? 'Entre 10 € et 2 000 €' : null}
+        error={amount && !amountOk ? 'Entre 5 € et 2 000 €' : null}
       />
       {quote ? (
         <Panel>
