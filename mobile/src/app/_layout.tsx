@@ -15,6 +15,7 @@ import { AuthProvider } from '../lib/auth';
 import { NotificationWatcher } from '../lib/notify';
 import { SendProvider } from '../lib/send';
 import { UpdateWatcher } from '../lib/updates';
+import { OfflineScreen } from '../components/OfflineScreen';
 import { colors } from '../theme';
 
 SplashScreen.preventAutoHideAsync().catch(() => undefined);
@@ -52,6 +53,7 @@ export default function RootLayout() {
           <Stack.Screen name="welcome" options={{ animation: 'fade' }} />
           <Stack.Screen name="(tabs)" options={{ animation: 'fade' }} />
         </Stack>
+        <OfflineScreen />
         </SendProvider>
       </AuthProvider>
     </SafeAreaProvider>

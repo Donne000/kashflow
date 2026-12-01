@@ -88,6 +88,7 @@ export type Stats = {
   kycPending: number;
   toPayout: number;
   withdrawalsPending: number;
+  supportUnread: number;
   last30: { transfers: number; volume: number; fees: number };
   today: { transfers: number; volume: number };
   byStatus: { status: string; n: number }[];
@@ -212,4 +213,19 @@ export type AdminCollection = {
   email: string;
   providerStatus: string | null;
   createdAt: string;
+};
+
+export type SupportConversation = {
+  userId: string;
+  firstName: string;
+  lastName: string;
+  email: string;
+  lastBody: string;
+  lastFromAdmin: boolean;
+  lastAt: string;
+  unread: number;
+};
+export type SupportThread = {
+  user: { id: string; firstName: string; lastName: string; email: string; phone: string; kycStatus: string };
+  messages: { id: string; fromAdmin: boolean; body: string; createdAt: string }[];
 };

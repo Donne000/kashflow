@@ -16,11 +16,11 @@ import {
   Query,
   UseGuards,
 } from '@nestjs/common';
-import { and, desc, eq, gte, ilike, inArray, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, ilike, inArray, isNull, or, sql } from 'drizzle-orm';
 import { AuthUser, CurrentUser, JwtAuthGuard } from '../auth/jwt.guard';
 import { toPublicUser } from '../auth/auth.service';
 import { Db, InjectDb } from '../db/db.module';
-import { kycSubmissions, paymentRequests, transfers, users, walletEntries, withdrawals } from '../db/schema';
+import { kycSubmissions, paymentRequests, supportMessages, transfers, users, walletEntries, withdrawals } from '../db/schema';
 import { publicTransfer } from '../money/transfers.controller';
 import { MoneyModule } from '../money/money.module';
 import { NotificationsService } from '../notifications/notifications.module';
@@ -190,11 +190,16 @@ export class AdminController {
         .orderBy(sql`1`),
     ]);
     const [wp] = await this.db.select({ n: sql<number>`count(*)::int` }).from(withdrawals).where(eq(withdrawals.status, 'PENDING'));
+    const [su] = await this.db
+      .select({ n: sql<number>`count(distinct ${supportMessages.userId})::int` })
+      .from(supportMessages)
+      .where(and(eq(supportMessages.fromAdmin, false), isNull(supportMessages.readAt)));
     return {
       users: u.n,
       kycPending: k.n,
       toPayout: q.n,
       withdrawalsPending: wp.n,
+      supportUnread: su.n,
       last30: { transfers: m.n, volume: m.volume / 100, fees: m.fees / 100 },
       today: { transfers: d.n, volume: d.volume / 100 },
       byStatus,
@@ -269,6 +274,52 @@ export class AdminController {
   }
 
   // ---------- Transferts ----------
+
+  // ---------- Assistance : conversations avec les utilisateurs ----------
+
+  @Get('support')
+  async supportList() {
+    const rows = await this.db.execute(sql`
+      select u.id as "userId", u.first_name as "firstName", u.last_name as "lastName", u.email,
+             m.body as "lastBody", m.from_admin as "lastFromAdmin", m.created_at as "lastAt",
+             (select count(*)::int from support_messages x where x.user_id = u.id and x.from_admin = false and x.read_at is null) as unread
+      from users u
+      join lateral (select body, from_admin, created_at from support_messages s where s.user_id = u.id order by created_at desc limit 1) m on true
+      order by m.created_at desc
+      limit 100`);
+    return (rows as any).rows ?? rows;
+  }
+
+  @Get('support/:userId')
+  async supportThread(@Param('userId') userId: string) {
+    const [u] = await this.db
+      .select({ id: users.id, firstName: users.firstName, lastName: users.lastName, email: users.email, phone: users.phone, kycStatus: users.kycStatus })
+      .from(users)
+      .where(eq(users.id, userId));
+    if (!u) throw new NotFoundException();
+    const messages = await this.db
+      .select()
+      .from(supportMessages)
+      .where(eq(supportMessages.userId, userId))
+      .orderBy(supportMessages.createdAt)
+      .limit(500);
+    await this.db
+      .update(supportMessages)
+      .set({ readAt: new Date() })
+      .where(and(eq(supportMessages.userId, userId), eq(supportMessages.fromAdmin, false), isNull(supportMessages.readAt)));
+    return { user: u, messages };
+  }
+
+  @Post('support/:userId')
+  async supportReply(@Param('userId') userId: string, @Body() body: { body?: string }) {
+    const text = String(body?.body ?? '').trim().slice(0, 2000);
+    if (!text) throw new BadRequestException('Message vide');
+    const [u] = await this.db.select({ id: users.id }).from(users).where(eq(users.id, userId));
+    if (!u) throw new NotFoundException();
+    const [m] = await this.db.insert(supportMessages).values({ userId, body: text, fromAdmin: true }).returning();
+    await this.notifier.notify(userId, 'SUPPORT', 'Réponse du support KASHFLOW 💬', text.length > 120 ? `${text.slice(0, 117)}…` : text);
+    return m;
+  }
 
   // ---------- Encaissements en attente (dépôts, ventes) : contrôle et confirmation manuelle ----------
 

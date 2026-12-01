@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { api, type AdminCollection, type AdminPaymentRequest, type AdminTransfer, type AdminWithdrawal, type AdminUser, type Earnings as EarningsT, type KycDetail, type KycRow, type Stats } from './api';
+import { api, type SupportConversation, type SupportThread, type AdminCollection, type AdminPaymentRequest, type AdminTransfer, type AdminWithdrawal, type AdminUser, type Earnings as EarningsT, type KycDetail, type KycRow, type Stats } from './api';
 import { Badge, DOC, KYC_STATUS, METHOD, Modal, TRANSFER_STATUS, dateTime, eur, money } from './ui';
 
 function useLoad<T>(fn: () => Promise<T>, deps: unknown[]) {
@@ -851,5 +851,138 @@ export function Earnings() {
         {msg ? <div className="muted">{msg}</div> : null}
       </div>
     </>
+  );
+}
+
+// ---------------- Support (chat avec les utilisateurs) ----------------
+
+export function Support({ onChange }: { onChange: () => void }) {
+  const [list, setList] = useState<SupportConversation[] | null>(null);
+  const [sel, setSel] = useState<string | null>(null);
+  const [thread, setThread] = useState<SupportThread | null>(null);
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const loadList = useCallback(() => {
+    api<SupportConversation[]>('/admin/support')
+      .then(setList)
+      .catch((e) => setError(e.message));
+  }, []);
+  const loadThread = useCallback(() => {
+    if (!sel) return;
+    api<SupportThread>(`/admin/support/${sel}`)
+      .then((t) => {
+        setThread(t);
+        onChange();
+      })
+      .catch((e) => setError(e.message));
+  }, [sel, onChange]);
+
+  useEffect(() => {
+    loadList();
+    const t = setInterval(loadList, 15000);
+    return () => clearInterval(t);
+  }, [loadList]);
+  useEffect(() => {
+    setThread(null);
+    loadThread();
+    const t = setInterval(loadThread, 10000);
+    return () => clearInterval(t);
+  }, [loadThread]);
+
+  const reply = async () => {
+    if (!sel || !text.trim()) return;
+    setBusy(true);
+    try {
+      await api(`/admin/support/${sel}`, { method: 'POST', body: { body: text.trim() } });
+      setText('');
+      loadThread();
+      loadList();
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(240px, 320px) 1fr', gap: 16, alignItems: 'start' }}>
+      <div className="panel" style={{ padding: 8 }}>
+        {error ? <div className="error">{error}</div> : null}
+        {!list ? (
+          <div className="muted" style={{ padding: 12 }}>
+            Chargement…
+          </div>
+        ) : list.length === 0 ? (
+          <div className="empty">Aucun message pour l'instant.</div>
+        ) : (
+          list.map((c) => (
+            <button
+              key={c.userId}
+              onClick={() => setSel(c.userId)}
+              className={`nav ${sel === c.userId ? 'on' : ''}`}
+              style={{ display: 'block', width: '100%', textAlign: 'left', height: 'auto', padding: '10px 12px', color: 'inherit' }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                <b>
+                  {c.firstName} {c.lastName}
+                </b>
+                {c.unread ? <span className="count">{c.unread}</span> : null}
+              </div>
+              <div className="muted" style={{ fontSize: 12, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                {c.lastFromAdmin ? 'Vous : ' : ''}
+                {c.lastBody}
+              </div>
+            </button>
+          ))
+        )}
+      </div>
+      <div className="panel">
+        {!sel ? (
+          <div className="empty">Choisissez une conversation.</div>
+        ) : !thread ? (
+          <div className="muted">Chargement…</div>
+        ) : (
+          <>
+            <h2 style={{ marginBottom: 4 }}>
+              {thread.user.firstName} {thread.user.lastName}
+            </h2>
+            <div className="muted" style={{ marginBottom: 14 }}>
+              {thread.user.email} · {thread.user.phone} · identité {thread.user.kycStatus === 'VERIFIED' ? 'vérifiée' : 'non vérifiée'}
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxHeight: 460, overflowY: 'auto', marginBottom: 12 }}>
+              {thread.messages.map((m) => (
+                <div
+                  key={m.id}
+                  style={{
+                    alignSelf: m.fromAdmin ? 'flex-end' : 'flex-start',
+                    maxWidth: '75%',
+                    background: m.fromAdmin ? 'var(--primary)' : 'var(--bg, #F5F6F2)',
+                    color: m.fromAdmin ? '#fff' : 'inherit',
+                    border: m.fromAdmin ? 'none' : '1px solid var(--border)',
+                    borderRadius: 12,
+                    padding: '8px 12px',
+                    whiteSpace: 'pre-wrap',
+                  }}
+                >
+                  {m.body}
+                  <div style={{ fontSize: 11, opacity: 0.7, marginTop: 4, textAlign: 'right' }}>{dateTime(m.createdAt)}</div>
+                </div>
+              ))}
+            </div>
+            <textarea className="input" style={{ width: '100%' }} value={text} onChange={(e) => setText(e.target.value)} placeholder="Votre réponse… (l'utilisateur reçoit une notification)" />
+            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 8 }}>
+              <button className="btn" disabled={busy || !text.trim()} onClick={reply}>
+                Envoyer la réponse
+              </button>
+            </div>
+            <p className="muted" style={{ fontSize: 12 }}>
+              Ne demandez jamais de code PIN, de mot de passe ou de code de vérification à un utilisateur.
+            </p>
+          </>
+        )}
+      </div>
+    </div>
   );
 }

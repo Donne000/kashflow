@@ -13,6 +13,8 @@ type AuthState = {
   signOut: () => Promise<void>;
   setOnboarded: () => Promise<void>;
   reloadUser: () => Promise<void>;
+  /** Jeton de cet appareil (pour reconnaître « cet appareil » dans les sessions). */
+  getRefreshToken: () => string | null;
 };
 
 const Ctx = createContext<AuthState | null>(null);
@@ -93,6 +95,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setOnboardedState(true);
       },
       reloadUser,
+      getRefreshToken: () => refreshToken.current,
     }),
     [ready, user, onboarded, applySession, clear, reloadUser],
   );

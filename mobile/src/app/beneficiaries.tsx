@@ -13,7 +13,6 @@ export default function Beneficiaries() {
   const send = useSend();
   const [list, setList] = useState<Beneficiary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [confirmId, setConfirmId] = useState<string | null>(null);
 
   const load = useCallback(() => MoneyApi.beneficiaries().then(setList).catch((e) => setError(e.message)), []);
   useFocusEffect(
@@ -41,29 +40,15 @@ export default function Beneficiaries() {
       {list?.map((b) => (
         <View key={b.id} style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
           <Avatar initials={initials(b.firstName, b.lastName)} color={avatarColor(b.firstName + b.lastName)} size={44} />
-          <Pressable style={{ flex: 1 }} onPress={() => sendTo(b)}>
+          <Pressable style={{ flex: 1 }} onPress={() => router.push({ pathname: '/beneficiary/[id]', params: { id: b.id } })}>
             <Text style={[type.h3, { color: colors.text, fontSize: 15 }]}>
               {b.firstName} {b.lastName} {FLAGS[b.country]} {b.favorite ? '★' : ''}
             </Text>
             <Text style={[type.bodySmall, { color: colors.muted }]}>{beneficiarySubtitle(b)}</Text>
           </Pressable>
-          {confirmId === b.id ? (
-            <Pressable
-              onPress={() =>
-                MoneyApi.deleteBeneficiary(b.id)
-                  .then(load)
-                  .catch((e) => setError(e.message))
-                  .finally(() => setConfirmId(null))
-              }
-              hitSlop={8}
-            >
-              <Text style={[type.label, { color: colors.error }]}>Supprimer ?</Text>
-            </Pressable>
-          ) : (
-            <Pressable onPress={() => setConfirmId(b.id)} hitSlop={8} accessibilityLabel="Supprimer">
-              <Ionicons name="trash-outline" size={20} color={colors.muted} />
-            </Pressable>
-          )}
+          <Pressable onPress={() => sendTo(b)} hitSlop={8} accessibilityLabel={`Envoyer à ${b.firstName}`}>
+            <Ionicons name="paper-plane-outline" size={20} color={colors.primary} />
+          </Pressable>
         </View>
       ))}
     </Screen>

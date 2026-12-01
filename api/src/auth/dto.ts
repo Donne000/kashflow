@@ -3,6 +3,7 @@ import {
   IsEmail,
   IsISO31661Alpha2,
   IsNotEmpty,
+  IsOptional,
   IsString,
   Length,
   Matches,
@@ -69,6 +70,24 @@ export class RefreshDto {
 
 export class SetPinDto {
   @Length(4, 4) @Matches(/^\d{4}$/) pin: string;
+  /** Obligatoire pour changer un code PIN déjà défini. */
+  @IsOptional() @Matches(/^\d{4}$/) currentPin?: string;
+}
+
+export class ChangePasswordDto {
+  @IsString() @IsNotEmpty() currentPassword: string;
+  @Matches(PASSWORD_RE, {
+    message: 'Le mot de passe doit contenir au moins 8 caractères, dont une lettre et un chiffre',
+  })
+  newPassword: string;
+}
+
+export class DeleteAccountDto {
+  @IsString() @IsNotEmpty() password: string;
+}
+
+export class RevokeOthersDto {
+  @IsString() @IsNotEmpty() refreshToken: string;
 }
 
 export class VerifyPinDto {

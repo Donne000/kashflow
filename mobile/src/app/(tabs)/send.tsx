@@ -61,6 +61,16 @@ export default function ChooseCountry() {
     <Screen footer={<Button title="Continuer" disabled={!selected} onPress={() => router.push('/send/amount')} />}>
       <Text style={[type.h3, { color: colors.text, textAlign: 'center', marginTop: space.sm }]}>Envoyer de l'argent</Text>
       <StepBar step={1} total={5} />
+      <Pressable style={styles.p2p} onPress={() => router.push('/p2p')}>
+        <View style={styles.p2pIcon}>
+          <Ionicons name="people-outline" size={20} color={colors.primary} />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Text style={[type.label, { color: colors.text }]}>À un utilisateur KASHFLOW</Text>
+          <Text style={[type.bodySmall, { color: colors.muted }]}>Depuis votre solde · gratuit et instantané</Text>
+        </View>
+        <Ionicons name="chevron-forward" size={18} color={colors.muted} />
+      </Pressable>
       <Text style={[type.h2, { color: colors.text }]}>Où envoyez-vous ?</Text>
       <Pressable style={styles.search} onPress={() => setPicker(true)} accessibilityRole="search">
         <Ionicons name="search" size={18} color={colors.muted} />
@@ -110,6 +120,15 @@ export default function ChooseCountry() {
 }
 
 const styles = StyleSheet.create({
+  p2p: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.md,
+    backgroundColor: colors.primarySoft,
+    borderRadius: radius.lg,
+    padding: space.md,
+  },
+  p2pIcon: { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center' },
   search: {
     flexDirection: 'row',
     alignItems: 'center',

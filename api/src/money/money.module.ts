@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { PaymentsService } from '../payments/payments.service';
 import { WebhooksController } from '../payments/webhooks.controller';
 import { BeneficiariesController } from './beneficiaries.controller';
+import { ExtrasController } from './extras.controller';
 import { PaymentRequestsController, PayPageController, WithdrawalsController } from './merchant.controller';
 import { TransfersController } from './transfers.controller';
 import { WalletController } from './wallet.controller';
@@ -15,6 +16,7 @@ import { WalletController } from './wallet.controller';
     PaymentRequestsController,
     PayPageController,
     WithdrawalsController,
+    ExtrasController,
   ],
   providers: [PaymentsService],
   exports: [PaymentsService],

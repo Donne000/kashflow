@@ -64,6 +64,13 @@
       "when": 1796046249134,
       "tag": "0008_min_5_euros",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796166454612,
+      "tag": "0009_lots_figma",
+      "breakpoints": true
     }
   ]
 }

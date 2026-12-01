@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Clipboard from 'expo-clipboard';
 import { useFocusEffect, useLocalSearchParams } from 'expo-router';
 import React, { useCallback, useState } from 'react';
-import { Alert, Pressable, Share, StyleSheet, Text, View } from 'react-native';
+import { Alert, Linking, Pressable, Share, StyleSheet, Text, View } from 'react-native';
 import QRCode from 'react-native-qrcode-svg';
 import { Badge, KeyValue, Panel } from '../../components/kit';
 import { Button, ErrorBanner, Header, Screen } from '../../components/ui';
@@ -40,16 +40,27 @@ export default function PaymentRequestDetail() {
   if (!r) {
     return (
       <Screen>
-        <Header title="Lien de paiement" />
+        <Header title="Demande d’argent" />
         <ErrorBanner message={error} />
       </Screen>
     );
   }
 
   const st = REQUEST_STATUS[r.status];
-  const message = `Bonjour, voici le lien pour payer « ${r.description} » (${eur(r.amount)}) par carte bancaire en toute sécurité avec KASHFLOW :\n${r.url}`;
+  const message = `Bonjour, voici ma demande de paiement « ${r.description} » (${eur(r.amount)}). Vous pouvez payer par carte bancaire en toute sécurité avec KASHFLOW :\n${r.url}`;
 
   const share = () => Share.share({ message }).catch(() => undefined);
+  const channels: { icon: 'logo-whatsapp' | 'chatbubble-outline' | 'mail-outline' | 'share-social-outline'; label: string; color: string; go: () => void }[] = [
+    { icon: 'logo-whatsapp', label: 'WhatsApp', color: '#25D366', go: () => Linking.openURL(`whatsapp://send?text=${encodeURIComponent(message)}`).catch(share) },
+    { icon: 'chatbubble-outline', label: 'SMS', color: colors.info, go: () => Linking.openURL(`sms:?body=${encodeURIComponent(message)}`).catch(share) },
+    {
+      icon: 'mail-outline',
+      label: 'E-mail',
+      color: colors.warning,
+      go: () => Linking.openURL(`mailto:?subject=${encodeURIComponent('Demande de paiement KASHFLOW')}&body=${encodeURIComponent(message)}`).catch(share),
+    },
+    { icon: 'share-social-outline', label: 'Autre', color: colors.primary, go: share },
+  ];
   const copy = async () => {
     await Clipboard.setStringAsync(r.url);
     setCopied(true);
@@ -72,7 +83,7 @@ export default function PaymentRequestDetail() {
     <Screen
       footer={r.status === 'OPEN' ? <Button title="Partager le lien" onPress={share} /> : undefined}
     >
-      <Header title={fresh ? 'Lien créé ✅' : 'Lien de paiement'} />
+      <Header title={fresh ? 'Demande créée ✅' : 'Demande d’argent'} />
       <View style={{ alignItems: 'center', gap: space.sm }}>
         <Badge label={st.label} color={st.color} bg={st.bg} />
         <Text style={[type.h1, { color: colors.text }]}>{eur(r.amount)}</Text>
@@ -86,6 +97,16 @@ export default function PaymentRequestDetail() {
             <Text style={[type.bodySmall, { color: colors.muted, textAlign: 'center' }]}>
               Votre client peut aussi scanner ce code avec l'appareil photo de son téléphone.
             </Text>
+          </View>
+          <View style={styles.channels}>
+            {channels.map((c) => (
+              <Pressable key={c.label} style={styles.channel} onPress={c.go} accessibilityLabel={`Partager par ${c.label}`}>
+                <View style={[styles.channelIcon, { backgroundColor: c.color }]}>
+                  <Ionicons name={c.icon} size={22} color="#FFFFFF" />
+                </View>
+                <Text style={[type.bodySmall, { color: colors.text }]}>{c.label}</Text>
+              </Pressable>
+            ))}
           </View>
           <Pressable style={styles.link} onPress={copy}>
             <Text style={[type.bodySmall, { color: colors.text, flex: 1 }]} numberOfLines={1}>
@@ -128,6 +149,9 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
   },
+  channels: { flexDirection: 'row', justifyContent: 'space-around' },
+  channel: { alignItems: 'center', gap: 6 },
+  channelIcon: { width: 52, height: 52, borderRadius: 26, alignItems: 'center', justifyContent: 'center' },
   link: {
     flexDirection: 'row',
     alignItems: 'center',

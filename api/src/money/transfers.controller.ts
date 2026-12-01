@@ -68,9 +68,16 @@ export class TransfersController {
     @Query('limit') limitQ?: string,
     @Query('before') before?: string,
     @Query('status') status?: string,
+    @Query('days') days?: string,
+    @Query('country') country?: string,
+    @Query('beneficiaryId') beneficiaryId?: string,
   ) {
     const limit = Math.min(Math.max(Number(limitQ) || 20, 1), 100);
     const conds = [eq(transfers.userId, u.sub)];
+    const d = Number(days);
+    if (d > 0 && d <= 3660) conds.push(gte(transfers.createdAt, new Date(Date.now() - d * 86_400_000)));
+    if (country && /^[A-Z]{2}$/.test(country)) conds.push(sql`${transfers.beneficiarySnapshot}->>'country' = ${country}`);
+    if (beneficiaryId) conds.push(eq(transfers.beneficiaryId, beneficiaryId));
     if (before) conds.push(lt(transfers.createdAt, new Date(before)));
     if (status === 'IN_PROGRESS') conds.push(inArray(transfers.status, ['AWAITING_PAYMENT', 'PAID', 'PAYOUT_PENDING']));
     else if (status === 'DELIVERED') conds.push(eq(transfers.status, 'DELIVERED'));

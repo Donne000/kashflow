@@ -16,12 +16,13 @@ function fmt(iso: string | null) {
   return iso ? new Date(iso).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
 }
 
-/** 12 — Transfert envoyé · 13 — Suivi du transfert · 36 — Reçu */
+/** 12 — Transfert envoyé · 13/41 — Suivi et détail · 38 — Transfert échoué · 39 — Reçu (PDF) */
 export default function TransferDetail() {
   const { id, fresh } = useLocalSearchParams<{ id: string; fresh?: string }>();
   const [t, setT] = useState<Transfer | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState(false);
+  const [opening, setOpening] = useState(false);
   const send = useSend();
 
   const load = useCallback(() => MoneyApi.transfer(id!).then(setT).catch((e) => setError(e.message)), [id]);
@@ -88,6 +89,31 @@ export default function TransferDetail() {
     }
   };
 
+  const failed = t.status === 'FAILED' || t.status === 'CANCELLED';
+
+  const openReceipt = async () => {
+    setOpening(true);
+    try {
+      const { url } = await MoneyApi.receiptLink(t.id);
+      await WebBrowser.openBrowserAsync(url);
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setOpening(false);
+    }
+  };
+
+  const resend = async () => {
+    const cs = await MoneyApi.corridors().catch(() => []);
+    send.set({
+      corridor: cs.find((c) => c.country === b.country) ?? null,
+      beneficiary: { ...b, id: t.beneficiaryId, favorite: false } as any,
+      amount: t.sendAmount,
+      transfer: null,
+    });
+    router.push('/send/amount');
+  };
+
   return (
     <Screen
       footer={
@@ -105,18 +131,27 @@ export default function TransferDetail() {
               }}
             />
           </>
+        ) : failed ? (
+          <>
+            <Button title="Renvoyer" onPress={resend} />
+            <Button title="Contacter le support" variant="secondary" onPress={() => router.push('/support')} />
+          </>
         ) : (
           <>
+            <View style={{ flexDirection: 'row', gap: space.sm }}>
+              <Button title="Reçu PDF" variant="secondary" style={{ flex: 1 }} loading={opening} onPress={openReceipt} />
+              <Button
+                title="Partager"
+                variant="secondary"
+                style={{ flex: 1 }}
+                onPress={() =>
+                  Share.share({
+                    message: `KASHFLOW — Reçu ${t.reference}\n${eur(t.sendAmount)} envoyés à ${b.firstName} ${b.lastName}\nMontant reçu : ${amountIn(t.receiveAmount, t.receiveCurrency)}\nStatut : ${s.label}`,
+                  })
+                }
+              />
+            </View>
             <Button title="Retour à l'accueil" onPress={() => router.replace('/(tabs)/home')} />
-            <Button
-              title="Partager le reçu"
-              variant="link"
-              onPress={() =>
-                Share.share({
-                  message: `KASHFLOW — Reçu ${t.reference}\n${eur(t.sendAmount)} envoyés à ${b.firstName} ${b.lastName}\nMontant reçu : ${amountIn(t.receiveAmount, t.receiveCurrency)}\nStatut : ${s.label}`,
-                })
-              }
-            />
           </>
         )
       }
@@ -132,6 +167,15 @@ export default function TransferDetail() {
         <Badge label={s.label} color={s.color} bg={s.bg} />
       </View>
       <ErrorBanner message={error ?? (lastFailed && awaiting ? t.lastPayment?.failureReason ?? null : null)} />
+      {t.status === 'FAILED' ? (
+        <View style={styles.failBox}>
+          <Text style={[type.label, { color: colors.error }]}>Que s'est-il passé ?</Text>
+          <Text style={[type.bodySmall, { color: colors.text }]}>
+            {t.failureReason ?? 'Le versement au bénéficiaire n’a pas pu aboutir.'}
+            {t.paidAt ? ' Le montant payé a été remboursé sur votre wallet.' : ''}
+          </Text>
+        </View>
+      ) : null}
       {manual ? (
         <Text style={[type.bodySmall, { color: colors.muted, textAlign: 'center' }]}>
           Paiement reçu. Le {b.method === 'BANK' ? 'virement' : 'retrait'} est préparé par notre équipe.
@@ -163,7 +207,15 @@ export default function TransferDetail() {
       <Panel>
         <KeyValue label="Référence" value={t.reference} />
         <KeyValue label="Montant envoyé" value={eur(t.sendAmount)} />
-        <KeyValue label="Frais" value={eur(t.fee)} />
+        <KeyValue label="Frais KASHFLOW" value={eur(t.commission ?? t.fee)} />
+        {t.processingFee ? <KeyValue label="Frais de paiement" value={eur(t.processingFee)} /> : null}
+        {t.fundingMethod ? (
+          <KeyValue
+            label="Payé par"
+            value={t.fundingMethod === 'CARD' ? 'Carte bancaire' : t.fundingMethod === 'WALLET' ? 'Solde KASHFLOW' : 'Mobile Money'}
+          />
+        ) : null}
+        <KeyValue label="Date" value={fmt(t.createdAt)} />
         <KeyValue label="Taux" value={`1 € = ${t.rate.toLocaleString('fr-FR', { minimumFractionDigits: 3 })} F CFA`} />
         <KeyValue label="Total débité" value={eur(t.total)} strong />
       </Panel>
@@ -184,4 +236,5 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   bar: { width: 2, flex: 1, minHeight: 18, backgroundColor: colors.border },
+  failBox: { backgroundColor: colors.errorSoft, borderRadius: 14, padding: space.lg, gap: 4 },
 });

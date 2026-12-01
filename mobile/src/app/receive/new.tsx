@@ -1,13 +1,15 @@
 import { router } from 'expo-router';
 import React, { useEffect, useState } from 'react';
-import { Text } from 'react-native';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { KeyValue, Panel } from '../../components/kit';
 import { Button, ErrorBanner, Field, Header, Screen } from '../../components/ui';
 import { MerchantApi } from '../../lib/api';
 import { eur } from '../../lib/format';
-import { colors, type } from '../../theme';
+import { colors, fonts, radius, space, type } from '../../theme';
 
-/** Nouveau lien de paiement : prix + article, puis partage. */
+const QUICK = [10, 20, 50, 100];
+
+/** 45 — Demande d'argent : montant + motif, puis partage (WhatsApp, SMS, e-mail, QR). */
 export default function NewPaymentRequest() {
   const [amount, setAmount] = useState('');
   const [description, setDescription] = useState('');
@@ -42,35 +44,68 @@ export default function NewPaymentRequest() {
   };
 
   return (
-    <Screen footer={<Button title="Créer le lien" onPress={submit} loading={loading} disabled={!valid} />}>
-      <Header title="Nouveau lien de paiement" />
+    <Screen footer={<Button title="Créer la demande" onPress={submit} loading={loading} disabled={!valid} />}>
+      <Header title="Demander de l'argent" />
+      <View style={styles.amountBox}>
+        <Text style={[type.bodySmall, { color: colors.muted }]}>Montant demandé</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'baseline', justifyContent: 'center' }}>
+          <TextInput
+            value={amount}
+            onChangeText={(v) => setAmount(v.replace(/[^\d.,]/g, ''))}
+            keyboardType="decimal-pad"
+            placeholder="0"
+            placeholderTextColor={colors.border}
+            style={styles.amount}
+            maxLength={7}
+            accessibilityLabel="Montant demandé en euros"
+          />
+          <Text style={styles.euro}>€</Text>
+        </View>
+        {amount && !amountOk ? <Text style={[type.bodySmall, { color: colors.error }]}>Entre 5 € et 2 000 €</Text> : null}
+        <View style={styles.quick}>
+          {QUICK.map((q) => (
+            <Pressable key={q} onPress={() => setAmount(String(q))} style={[styles.chip, value === q && styles.chipOn]}>
+              <Text style={[type.label, { color: value === q ? '#FFFFFF' : colors.text }]}>{q} €</Text>
+            </Pressable>
+          ))}
+        </View>
+      </View>
       <Field
-        label="Article ou service"
+        label="Motif"
         value={description}
         onChangeText={setDescription}
-        placeholder="Ex. Robe wax taille M"
+        placeholder="Ex. Robe wax taille M, loyer de décembre…"
         maxLength={120}
-      />
-      <Field
-        label="Prix demandé au client (€)"
-        value={amount}
-        onChangeText={(v) => setAmount(v.replace(/[^\d.,]/g, ''))}
-        keyboardType="decimal-pad"
-        placeholder="Ex. 45"
-        error={amount && !amountOk ? 'Entre 5 € et 2 000 €' : null}
       />
       {quote ? (
         <Panel>
-          <KeyValue label="Prix payé par le client" value={eur(value)} />
+          <KeyValue label="Payé par la personne" value={eur(value)} />
           <KeyValue label="Frais KASHFLOW" value={`− ${eur(quote.commission)}`} />
           <KeyValue label="Vous recevez" value={eur(quote.net)} strong valueColor={colors.success} />
         </Panel>
       ) : null}
       <Text style={[type.bodySmall, { color: colors.muted }]}>
-        Votre client paie par carte bancaire depuis n'importe quel pays. Les frais de carte sont ajoutés à son paiement : vous recevez le
-        montant indiqué ci-dessus.
+        La personne paie par carte bancaire depuis n'importe quel pays, sans installer l'application. Les frais de carte sont ajoutés à
+        son paiement.
       </Text>
       <ErrorBanner message={error} />
     </Screen>
   );
 }
+
+const styles = StyleSheet.create({
+  amountBox: {
+    alignItems: 'center',
+    gap: space.sm,
+    backgroundColor: colors.surface,
+    borderRadius: radius.xxl,
+    padding: space.xl,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  amount: { fontFamily: fonts.bold, fontSize: 48, color: colors.text, minWidth: 60, textAlign: 'center', padding: 0 },
+  euro: { fontFamily: fonts.bold, fontSize: 28, color: colors.muted, marginLeft: 4 },
+  quick: { flexDirection: 'row', gap: space.sm, marginTop: space.sm },
+  chip: { paddingHorizontal: space.md, paddingVertical: space.sm, borderRadius: radius.pill, borderWidth: 1, borderColor: colors.border },
+  chipOn: { backgroundColor: colors.primary, borderColor: colors.primary },
+});

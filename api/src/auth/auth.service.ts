@@ -11,9 +11,9 @@ import {
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcryptjs';
 import { createHmac, randomBytes, randomInt } from 'crypto';
-import { and, desc, eq, isNull, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import { Db, InjectDb } from '../db/db.module';
-import { OtpPurpose, otps, refreshTokens, User, users } from '../db/schema';
+import { OtpPurpose, otps, refreshTokens, transfers, User, users, walletEntries } from '../db/schema';
 import { RegisterDto } from './dto';
 import { SmsService } from './sms.service';
 import { codeEmail, EmailService, maskEmail } from './email.service';
@@ -27,10 +27,10 @@ const PIN_MAX_ATTEMPTS = 5;
 const PIN_LOCK_MS = 15 * 60 * 1000;
 const DUMMY_HASH = bcrypt.hashSync('kashflow-dummy', BCRYPT_COST);
 
-export type PublicUser = Omit<User, 'passwordHash' | 'pinHash' | 'pinFailedAttempts' | 'pinLockedUntil' | 'loginFailedAttempts' | 'loginLockedUntil'> & { hasPin: boolean };
+export type PublicUser = Omit<User, 'passwordHash' | 'pinHash' | 'pinFailedAttempts' | 'pinLockedUntil' | 'loginFailedAttempts' | 'loginLockedUntil' | 'deletedAt'> & { hasPin: boolean };
 
 export function toPublicUser(u: User): PublicUser {
-  const { passwordHash, pinHash, pinFailedAttempts, pinLockedUntil, loginFailedAttempts, loginLockedUntil, ...rest } = u;
+  const { passwordHash, pinHash, pinFailedAttempts, pinLockedUntil, loginFailedAttempts, loginLockedUntil, deletedAt, ...rest } = u;
   return { ...rest, hasPin: !!pinHash };
 }
 
@@ -377,6 +377,85 @@ export class AuthService {
     return this.issueTokens(user);
   }
 
+  // ---------- Sécurité du compte (écran 48) ----------
+
+  async changePassword(userId: string, current: string, next: string) {
+    const user = await this.findUserById(userId);
+    if (!user || !(await bcrypt.compare(current, user.passwordHash))) {
+      throw new UnauthorizedException('Mot de passe actuel incorrect');
+    }
+    if (current === next) throw new BadRequestException('Choisissez un mot de passe différent');
+    await this.db
+      .update(users)
+      .set({ passwordHash: await bcrypt.hash(next, BCRYPT_COST), loginFailedAttempts: 0, loginLockedUntil: null })
+      .where(eq(users.id, userId));
+    return { ok: true };
+  }
+
+  /** Sessions de l'app encore ouvertes (une par appareil connecté). */
+  async sessions(userId: string, currentRefresh?: string) {
+    const rows = await this.db
+      .select({ id: refreshTokens.id, tokenHash: refreshTokens.tokenHash, createdAt: refreshTokens.createdAt, expiresAt: refreshTokens.expiresAt })
+      .from(refreshTokens)
+      .where(
+        and(
+          eq(refreshTokens.userId, userId),
+          eq(refreshTokens.admin, false),
+          isNull(refreshTokens.revokedAt),
+          gt(refreshTokens.expiresAt, new Date()),
+        ),
+      )
+      .orderBy(desc(refreshTokens.createdAt));
+    const cur = currentRefresh ? this.hmac(currentRefresh) : null;
+    return rows.map((r) => ({ id: r.id, lastActive: r.createdAt, current: r.tokenHash === cur }));
+  }
+
+  async revokeOtherSessions(userId: string, keepRefresh: string) {
+    const keep = this.hmac(keepRefresh);
+    const res = await this.db
+      .update(refreshTokens)
+      .set({ revokedAt: new Date() })
+      .where(and(eq(refreshTokens.userId, userId), ne(refreshTokens.tokenHash, keep), isNull(refreshTokens.revokedAt)))
+      .returning({ id: refreshTokens.id });
+    return { revoked: res.length };
+  }
+
+  /**
+   * Suppression du compte à la demande de l'utilisateur : refusée tant qu'il reste de l'argent ou un envoi en cours.
+   * Les données personnelles sont effacées ; l'historique des transactions reste (obligation comptable).
+   */
+  async deleteAccount(userId: string, password: string) {
+    const user = await this.findUserById(userId);
+    if (!user || !(await bcrypt.compare(password, user.passwordHash))) throw new UnauthorizedException('Mot de passe incorrect');
+    const [{ balance }] = await this.db
+      .select({ balance: sql<number>`coalesce(sum(${walletEntries.amountCents}),0)::int` })
+      .from(walletEntries)
+      .where(eq(walletEntries.userId, userId));
+    if (balance > 0) throw new BadRequestException('Retirez d’abord le solde de votre wallet avant de supprimer le compte.');
+    const [pending] = await this.db
+      .select({ id: transfers.id })
+      .from(transfers)
+      .where(and(eq(transfers.userId, userId), inArray(transfers.status, ['PAID', 'PAYOUT_PENDING'])))
+      .limit(1);
+    if (pending) throw new BadRequestException('Un envoi est en cours : attendez qu’il soit livré.');
+    await this.db
+      .update(users)
+      .set({
+        firstName: 'Compte',
+        lastName: 'supprimé',
+        email: `supprime-${user.id}@kashflow.invalid`,
+        phone: `+000${user.id}`,
+        passwordHash: await bcrypt.hash(randomBytes(24).toString('hex'), 4),
+        pinHash: null,
+        avatar: null,
+        isAdmin: false,
+        deletedAt: new Date(),
+      })
+      .where(eq(users.id, userId));
+    await this.db.update(refreshTokens).set({ revokedAt: new Date() }).where(eq(refreshTokens.userId, userId));
+    return { ok: true };
+  }
+
   async logout(refreshToken: string) {
     await this.db
       .update(refreshTokens)
@@ -387,7 +466,13 @@ export class AuthService {
 
   // ---------- Code PIN (confirmation des transferts) ----------
 
-  async setPin(userId: string, pin: string) {
+  async setPin(userId: string, pin: string, currentPin?: string) {
+    const existing = await this.findUserById(userId);
+    // Un code PIN déjà défini ne peut être changé qu'en donnant l'ancien (un jeton volé ne suffit pas).
+    if (existing?.pinHash) {
+      if (!currentPin) throw new BadRequestException('Entrez votre code PIN actuel');
+      await this.verifyPin(userId, currentPin);
+    }
     if (/^(\d)\1{3}$/.test(pin) || ['1234', '4321', '0123', '9876'].includes(pin)) {
       throw new BadRequestException('Code PIN trop simple');
     }

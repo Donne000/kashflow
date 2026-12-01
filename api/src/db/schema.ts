@@ -32,6 +32,8 @@ export const users = pgTable('users', {
   loginLockedUntil: timestamp('login_locked_until', { withTimezone: true }),
   /** Photo de profil (data URL JPEG, ~512 px) */
   avatar: text('avatar'),
+  /** Compte supprimé à la demande de l'utilisateur (données personnelles effacées). */
+  deletedAt: timestamp('deleted_at', { withTimezone: true }),
   phoneVerified: boolean('phone_verified').notNull().default(false),
   kycStatus: kycStatus('kyc_status').notNull().default('NONE'),
   isAdmin: boolean('is_admin').notNull().default(false),
@@ -93,6 +95,8 @@ export const walletEntryType = pgEnum('wallet_entry_type', [
   'SALE',
   'WITHDRAWAL',
   'WITHDRAWAL_REFUND',
+  'P2P_OUT',
+  'P2P_IN',
 ]);
 export const requestStatus = pgEnum('request_status', ['OPEN', 'PAID', 'CANCELLED']);
 export const withdrawalStatus = pgEnum('withdrawal_status', ['PENDING', 'DONE', 'REJECTED']);
@@ -323,3 +327,21 @@ export const withdrawals = pgTable(
 
 export type PaymentRequest = typeof paymentRequests.$inferSelect;
 export type Withdrawal = typeof withdrawals.$inferSelect;
+
+
+/** Messagerie d'assistance : conversation entre un utilisateur et l'équipe KASHFLOW (admin). */
+export const supportMessages = pgTable(
+  'support_messages',
+  {
+    id: text('id').primaryKey().$defaultFn(createId),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    fromAdmin: boolean('from_admin').notNull().default(false),
+    body: text('body').notNull(),
+    readAt: timestamp('read_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({ byUser: index('support_messages_user_idx').on(t.userId, t.createdAt) }),
+);
+export type SupportMessage = typeof supportMessages.$inferSelect;

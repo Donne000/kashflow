@@ -63,6 +63,33 @@ function messageFrom(body: any, status: number): string {
   return 'Une erreur est survenue. Réessayez.';
 }
 
+// ---------- État de la connexion (écran 51 — Hors connexion) ----------
+let online = true;
+const onlineListeners = new Set<(v: boolean) => void>();
+function setOnline(v: boolean) {
+  if (v === online) return;
+  online = v;
+  onlineListeners.forEach((l) => l(v));
+}
+export function isOnline() {
+  return online;
+}
+export function subscribeOnline(l: (v: boolean) => void) {
+  onlineListeners.add(l);
+  return () => {
+    onlineListeners.delete(l);
+  };
+}
+/** Petit appel sans compte pour savoir si le réseau est revenu. */
+export async function pingApi() {
+  try {
+    await api('/health');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function api<T>(
   path: string,
   opts: { method?: string; body?: unknown; auth?: boolean } = {},
@@ -79,8 +106,10 @@ export async function api<T>(
       body: opts.body ? JSON.stringify(opts.body) : undefined,
     });
   } catch {
+    setOnline(false);
     throw new ApiError(0, messageFrom(null, 0));
   }
+  setOnline(true);
   if (res.status === 401 && opts.auth && !retried) {
     const fresh = await hooks.refresh();
     if (fresh) return api<T>(path, opts, true);
@@ -219,8 +248,16 @@ export const MoneyApi = {
     favorite?: boolean;
   }) => api<Beneficiary>('/beneficiaries', { body: b, auth: true }),
   deleteBeneficiary: (id: string) => api<{ ok: true }>(`/beneficiaries/${id}`, { method: 'DELETE', auth: true }),
-  transfers: (status?: 'IN_PROGRESS' | 'DELIVERED' | 'FAILED', limit = 20) =>
-    api<Transfer[]>(`/transfers?limit=${limit}${status ? `&status=${status}` : ''}`, { auth: true }),
+  transfers: (status?: 'IN_PROGRESS' | 'DELIVERED' | 'FAILED', limit = 20, extra?: { days?: number; country?: string }) =>
+    api<Transfer[]>(
+      `/transfers?limit=${limit}${status ? `&status=${status}` : ''}${extra?.days ? `&days=${extra.days}` : ''}${
+        extra?.country ? `&country=${extra.country}` : ''
+      }`,
+      { auth: true },
+    ),
+  beneficiary: (id: string) =>
+    api<Beneficiary & { stats: { transfers: number; totalSent: number }; transfers: Transfer[] }>(`/beneficiaries/${id}`, { auth: true }),
+  receiptLink: (id: string) => api<{ url: string }>(`/transfers/${id}/receipt-link`, { method: 'POST', auth: true }),
   transfer: (id: string) => api<Transfer>(`/transfers/${id}`, { auth: true }),
   createTransfer: (beneficiaryId: string, sendAmount: number, fundingMethod: FundingMethod, payerPhone?: string) =>
     api<Transfer>('/transfers', { body: { beneficiaryId, sendAmount, fundingMethod, payerPhone: payerPhone || undefined }, auth: true }),
@@ -279,6 +316,38 @@ export const MerchantApi = {
   withdrawals: () => api<Withdrawal[]>('/wallet/withdrawals', { auth: true }),
 };
 
+// ---------------- Écrans 44–50 : QR, envoi entre utilisateurs, statistiques, sécurité, support ----------------
+
+export type Stats = {
+  period: 'week' | 'month' | 'year';
+  totalSent: number;
+  transfers: number;
+  average: number;
+  feesPaid: number;
+  received: number;
+  series: { label: string; amount: number }[];
+  topBeneficiaries: { name: string; country: string; amount: number }[];
+};
+export type KashflowUser = { id: string; name: string; country: string; avatar: string | null };
+export type SupportMessage = { id: string; fromAdmin: boolean; body: string; createdAt: string };
+
+export const ExtraApi = {
+  stats: (period: Stats['period']) => api<Stats>(`/me/stats?period=${period}`, { auth: true }),
+  statementLink: (days: number) => api<{ url: string }>('/me/statement-link', { body: { days }, auth: true }),
+  lookup: (q: string) => api<KashflowUser>(`/users/lookup?q=${encodeURIComponent(q)}`, { auth: true }),
+  sendToUser: (body: { to: string; amount: number; pin: string; note?: string }) =>
+    api<{ ok: true; reference: string; amount: number; to: string }>('/wallet/send-to-user', { body, auth: true }),
+  supportMessages: () => api<SupportMessage[]>('/support/messages', { auth: true }),
+  sendSupport: (body: string) => api<SupportMessage>('/support/messages', { body: { body }, auth: true }),
+  changePassword: (currentPassword: string, newPassword: string) =>
+    api<{ ok: true }>('/auth/change-password', { body: { currentPassword, newPassword }, auth: true }),
+  changePin: (currentPin: string, pin: string) => api<{ ok: true }>('/auth/pin', { body: { currentPin, pin }, auth: true }),
+  sessions: (refreshToken: string | null) =>
+    api<{ id: string; lastActive: string; current: boolean }[]>('/auth/sessions', { body: { refreshToken: refreshToken ?? undefined }, auth: true }),
+  revokeOthers: (refreshToken: string) => api<{ revoked: number }>('/auth/sessions/revoke-others', { body: { refreshToken }, auth: true }),
+  deleteAccount: (password: string) => api<{ ok: true }>('/auth/delete-account', { body: { password }, auth: true }),
+};
+
 // ---------------- Étape 3 : identité, notifications ----------------
 
 export type KycDocType = 'PASSPORT' | 'ID_CARD' | 'RESIDENCE_PERMIT';
@@ -298,7 +367,7 @@ export type KycPayload = {
 
 export type AppNotification = {
   id: string;
-  kind: 'TRANSFER' | 'WALLET' | 'KYC' | 'SECURITY';
+  kind: 'TRANSFER' | 'WALLET' | 'KYC' | 'SECURITY' | 'SUPPORT';
   title: string;
   body: string;
   transferId: string | null;

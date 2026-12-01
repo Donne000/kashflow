@@ -10,8 +10,7 @@ import {
   ResetPasswordDto,
   SetPinDto,
   VerifyPhoneDto,
-  VerifyPinDto,
-} from './dto';
+  VerifyPinDto, ChangePasswordDto, DeleteAccountDto, RevokeOthersDto } from './dto';
 import { AuthUser, CurrentUser, JwtAuthGuard } from './jwt.guard';
 
 @Controller('auth')
@@ -89,7 +88,38 @@ export class AuthController {
   @HttpCode(200)
   @UseGuards(JwtAuthGuard)
   setPin(@CurrentUser() u: AuthUser, @Body() dto: SetPinDto) {
-    return this.auth.setPin(u.sub, dto.pin);
+    return this.auth.setPin(u.sub, dto.pin, dto.currentPin);
+  }
+
+  @Post('change-password')
+  @HttpCode(200)
+  @UseGuards(JwtAuthGuard)
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  changePassword(@CurrentUser() u: AuthUser, @Body() dto: ChangePasswordDto) {
+    return this.auth.changePassword(u.sub, dto.currentPassword, dto.newPassword);
+  }
+
+  /** L'app envoie son jeton de rafraîchissement pour reconnaître « cet appareil ». */
+  @Post('sessions')
+  @HttpCode(200)
+  @UseGuards(JwtAuthGuard)
+  sessions(@CurrentUser() u: AuthUser, @Body() body: { refreshToken?: string }) {
+    return this.auth.sessions(u.sub, typeof body?.refreshToken === 'string' ? body.refreshToken : undefined);
+  }
+
+  @Post('sessions/revoke-others')
+  @HttpCode(200)
+  @UseGuards(JwtAuthGuard)
+  revokeOthers(@CurrentUser() u: AuthUser, @Body() dto: RevokeOthersDto) {
+    return this.auth.revokeOtherSessions(u.sub, dto.refreshToken);
+  }
+
+  @Post('delete-account')
+  @HttpCode(200)
+  @UseGuards(JwtAuthGuard)
+  @Throttle({ default: { limit: 3, ttl: 60_000 } })
+  deleteAccount(@CurrentUser() u: AuthUser, @Body() dto: DeleteAccountDto) {
+    return this.auth.deleteAccount(u.sub, dto.password);
   }
 
   @Post('pin/verify')

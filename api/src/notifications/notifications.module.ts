@@ -4,7 +4,7 @@ import { AuthUser, CurrentUser, JwtAuthGuard } from '../auth/jwt.guard';
 import { Db, InjectDb } from '../db/db.module';
 import { notifications } from '../db/schema';
 
-type Kind = 'TRANSFER' | 'WALLET' | 'KYC' | 'SECURITY';
+type Kind = 'TRANSFER' | 'WALLET' | 'KYC' | 'SECURITY' | 'SUPPORT';
 
 @Injectable()
 export class NotificationsService {

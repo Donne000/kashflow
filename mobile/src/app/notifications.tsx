@@ -12,6 +12,7 @@ const ICON: Record<AppNotification['kind'], { name: keyof typeof Ionicons.glyphM
   WALLET: { name: 'wallet-outline', color: colors.success, bg: colors.successSoft },
   KYC: { name: 'shield-checkmark-outline', color: colors.info, bg: colors.infoSoft },
   SECURITY: { name: 'lock-closed-outline', color: colors.warning, bg: colors.warningSoft },
+  SUPPORT: { name: 'chatbubbles-outline', color: colors.primary, bg: colors.primarySoft },
 };
 
 function section(iso: string) {
@@ -58,8 +59,12 @@ export default function Notifications() {
               {header ? <Text style={[type.caption, { color: colors.muted, marginTop: space.sm }]}>{header}</Text> : null}
               <Pressable
                 style={[styles.card, !n.readAt && styles.unread]}
-                disabled={!n.transferId}
-                onPress={() => n.transferId && router.push({ pathname: '/transfer/[id]', params: { id: n.transferId } })}
+                disabled={!n.transferId && n.kind !== 'SUPPORT' && n.kind !== 'WALLET'}
+                onPress={() => {
+                  if (n.transferId) router.push({ pathname: '/transfer/[id]', params: { id: n.transferId } });
+                  else if (n.kind === 'SUPPORT') router.push('/support');
+                  else if (n.kind === 'WALLET') router.push('/(tabs)/wallet');
+                }}
               >
                 <View style={[styles.icon, { backgroundColor: ic.bg }]}>
                   <Ionicons name={ic.name} size={18} color={ic.color} />
