@@ -4,9 +4,11 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  OnModuleDestroy,
+  OnModuleInit,
   UnauthorizedException,
 } from '@nestjs/common';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, ne, sql } from 'drizzle-orm';
 import { Db, InjectDb } from '../db/db.module';
 import { Payment, paymentRequests, payments, transfers, users, walletEntries } from '../db/schema';
 import { NotificationsService } from '../notifications/notifications.module';
@@ -49,7 +51,8 @@ export type CollectionInput = {
  *  ne crédite jamais deux fois).
  */
 @Injectable()
-export class PaymentsService {
+export class PaymentsService implements OnModuleInit, OnModuleDestroy {
+  private timer?: NodeJS.Timeout;
   private readonly logger = new Logger('Payments');
   readonly provider: PaymentProvider;
   readonly publicApiUrl = (
@@ -190,6 +193,99 @@ export class PaymentsService {
       this.logger.warn(`Vérification ${p.id} impossible : ${e?.message}`);
       return false;
     }
+  }
+
+  /**
+   * Vérification automatique : toutes les minutes, on demande au prestataire l'état des encaissements
+   * encore en attente (48 dernières heures). Un dépôt payé est ainsi crédité même si le webhook s'est perdu.
+   */
+  onModuleInit() {
+    if (this.provider.name === 'sandbox' || !this.provider.fetchStatus) return;
+    this.timer = setInterval(() => void this.reconcileRecent().catch(() => undefined), 60_000);
+    this.timer.unref?.();
+  }
+
+  onModuleDestroy() {
+    if (this.timer) clearInterval(this.timer);
+  }
+
+  async reconcileRecent(userId?: string) {
+    const since = new Date(Date.now() - 48 * 3600_000);
+    const pending = await this.db
+      .select()
+      .from(payments)
+      .where(
+        and(
+          eq(payments.status, 'PENDING'),
+          ne(payments.kind, 'PAYOUT'),
+          gte(payments.createdAt, since),
+          userId ? eq(payments.userId, userId) : undefined,
+        ),
+      )
+      .orderBy(desc(payments.createdAt))
+      .limit(30);
+    let changed = false;
+    for (const p of pending) changed = (await this.reconcile(p)) || changed;
+    return changed;
+  }
+
+  /** Dépôts du client encore en attente de confirmation (affichés dans l'app). */
+  async pendingTopups(userId: string) {
+    const since = new Date(Date.now() - 48 * 3600_000);
+    return this.db
+      .select({ id: payments.id, creditCents: payments.creditCents, method: payments.method, createdAt: payments.createdAt })
+      .from(payments)
+      .where(and(eq(payments.userId, userId), eq(payments.kind, 'WALLET_TOPUP'), eq(payments.status, 'PENDING'), gte(payments.createdAt, since)))
+      .orderBy(desc(payments.createdAt));
+  }
+
+  /** Admin : encaissements récents en attente ou refusés, avec l'état actuel chez le prestataire. */
+  async adminCollections() {
+    const since = new Date(Date.now() - 7 * 24 * 3600_000);
+    const rows = await this.db
+      .select({ p: payments, firstName: users.firstName, lastName: users.lastName, email: users.email })
+      .from(payments)
+      .innerJoin(users, eq(users.id, payments.userId))
+      .where(and(inArray(payments.status, ['PENDING', 'FAILED']), ne(payments.kind, 'PAYOUT'), gte(payments.createdAt, since)))
+      .orderBy(desc(payments.createdAt))
+      .limit(40);
+    return Promise.all(
+      rows.map(async ({ p, ...u }) => {
+        let providerStatus: string | null = null;
+        if (p.providerRef && this.provider.fetchStatus && rows.length <= 40) {
+          const r = await this.provider
+            .fetchStatus({ kind: p.kind, method: p.method, providerRef: p.providerRef })
+            .catch((e) => ({ status: 'ERREUR', rawStatus: String(e?.message ?? e).slice(0, 80) }) as any);
+          providerStatus = r.rawStatus ?? r.status;
+        }
+        return {
+          id: p.id,
+          kind: p.kind,
+          method: p.method,
+          status: p.status,
+          failureReason: p.failureReason,
+          amount: p.currency === 'EUR' ? p.amount / 100 : p.amount,
+          credit: p.creditCents != null ? p.creditCents / 100 : null,
+          currency: p.currency,
+          name: `${u.firstName} ${u.lastName}`,
+          email: u.email,
+          providerStatus,
+          createdAt: p.createdAt,
+        };
+      }),
+    );
+  }
+
+  /** Admin : confirme à la main un encaissement que l'admin a vu arriver chez le prestataire. */
+  async adminConfirmCollection(id: string) {
+    const p = await this.getPayment(id);
+    if (p.kind === 'PAYOUT' || p.status === 'SUCCEEDED') throw new BadRequestException('Déjà confirmé ou non applicable');
+    if (p.status === 'FAILED') {
+      if (p.kind === 'TRANSFER') throw new BadRequestException('Envoi déjà annulé : demandez au client de le refaire');
+      await this.db.update(payments).set({ status: 'PENDING' }).where(and(eq(payments.id, id), eq(payments.status, 'FAILED')));
+    }
+    await this.settleCollection(id, true, undefined, { manualConfirmation: true, at: new Date().toISOString() });
+    return { ok: true };
   }
 
   async reconcileTransfer(transferId: string) {

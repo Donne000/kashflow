@@ -7,7 +7,7 @@ const PAGES = [
   { id: 'overview', label: "Vue d'ensemble", title: "Vue d'ensemble", sub: 'Activité des 30 derniers jours' },
   { id: 'kyc', label: 'Identités', title: "Vérifications d'identité", sub: 'Examinez les pièces et le selfie avant de valider' },
   { id: 'transfers', label: 'Transferts', title: 'Transferts', sub: 'Suivi des envois et versements manuels' },
-  { id: 'withdrawals', label: 'Vendeurs & retraits', title: 'Vendeurs & retraits', sub: 'Retraits Mobile Money à verser et ventes par lien de paiement' },
+  { id: 'withdrawals', label: 'Paiements & retraits', title: 'Paiements & retraits', sub: 'Paiements clients à confirmer, retraits Mobile Money à verser, ventes par lien' },
   { id: 'users', label: 'Utilisateurs', title: 'Utilisateurs', sub: 'Comptes inscrits' },
   { id: 'earnings', label: 'Mes gains', title: 'Mes gains', sub: 'Commissions, retrait et réglage des frais' },
 ] as const;

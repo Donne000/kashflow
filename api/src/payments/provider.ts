@@ -58,7 +58,9 @@ export interface PaymentProvider {
   /** Vérifie l'authenticité du webhook et en extrait l'événement. Lève une erreur si invalide. */
   parseWebhook(rawBody: Buffer, headers: Record<string, string | string[] | undefined>): Promise<WebhookEvent>;
   /** Interroge le prestataire sur l'état réel d'une opération (filet de sécurité si un webhook se perd). */
-  fetchStatus?(q: StatusQuery): Promise<{ status: WebhookEvent['status']; transactionId?: string | null; reason?: string }>;
+  fetchStatus?(
+    q: StatusQuery,
+  ): Promise<{ status: WebhookEvent['status']; transactionId?: string | null; reason?: string; rawStatus?: string }>;
 }
 
 export const PAYMENT_PROVIDER = Symbol('PAYMENT_PROVIDER');

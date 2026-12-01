@@ -136,3 +136,18 @@ test('SasPay : versement refusé → transfert échoué et remboursé', async ()
   assert.equal((await call('GET', '/wallet', null, tk)).body.balance, t.body.total);
   assert.ok(c.body.payment);
 });
+
+test('SasPay : dépôt Mobile Money payé sans webhook → crédité à l’ouverture du solde', async () => {
+  const tk = await user();
+  const top = await call('POST', '/wallet/topup', { amount: 10, method: 'MOBILE_MONEY', phone: '+2290197000011', operator: 'MTN' }, tk);
+  assert.equal(top.status, 201, JSON.stringify(top.body));
+  const w0 = (await call('GET', '/wallet', null, tk)).body;
+  assert.equal(w0.balance, 0);
+  assert.deepEqual(w0.pending.map((p) => p.amount), [10], 'dépôt affiché « en attente »');
+  const sp = await last('/payments/softpay/');
+  await fetch(`${MOCK}/__set/${sp.resId}/SUCCESS`);
+  await sleep(15_500);
+  const w1 = (await call('GET', '/wallet', null, tk)).body;
+  assert.equal(w1.balance, 10, 'crédité grâce à la vérification auprès de SasPay');
+  assert.equal(w1.pending.length, 0);
+});

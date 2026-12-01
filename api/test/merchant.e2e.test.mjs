@@ -114,6 +114,19 @@ test('lien de paiement : création, paiement par le client, crédit du vendeur, 
   const mine = (await call('GET', '/wallet/withdrawals', null, m.token)).body;
   assert.deepEqual(mine.map((x) => x.status).sort(), ['DONE', 'REJECTED']);
 
+  // Dépôt resté en attente : l'admin le voit et peut le confirmer à la main (vu chez SasPay)
+  const top = await call('POST', '/wallet/topup', { amount: 10, method: 'MOBILE_MONEY', phone: '+2290197454512', operator: 'MTN' }, other.token);
+  assert.equal(top.status, 201, JSON.stringify(top.body));
+  assert.equal((await call('GET', '/wallet', null, other.token)).body.pending[0].amount, 10);
+  assert.equal((await call('GET', '/admin/collections', null, m.token)).status, 403);
+  const cols = (await call('GET', '/admin/collections', null, admin)).body;
+  assert.ok(cols.some((c) => c.id === top.body.id && c.status === 'PENDING' && c.credit === 10));
+  assert.equal((await call('POST', `/admin/collections/${top.body.id}/confirm`, null, admin)).status, 200);
+  assert.equal((await call('POST', `/admin/collections/${top.body.id}/confirm`, null, admin)).status, 400, 'pas deux fois');
+  const ow = (await call('GET', '/wallet', null, other.token)).body;
+  assert.equal(ow.balance, 10);
+  assert.equal(ow.pending.length, 0);
+
   const earn = (await call('GET', '/admin/earnings', null, admin)).body;
   assert.ok(earn.allTime.salesCommission >= 2.5);
   assert.ok((await call('GET', '/admin/payment-requests', null, admin)).body.some((x) => x.id === r.body.id && x.status === 'PAID'));

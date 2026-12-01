@@ -201,6 +201,8 @@ export type WalletEntry = {
   createdAt: string;
 };
 
+export type PendingTopup = { id: string; amount: number; method: string; createdAt: string };
+
 export const MoneyApi = {
   corridors: () => api<Corridor[]>('/corridors'),
   beneficiaries: (country?: string) =>
@@ -227,7 +229,8 @@ export const MoneyApi = {
     body: { pin: string; fundingMethod: FundingMethod; payerPhone?: string; payerOperator?: string },
   ) => api<{ transfer: Transfer; payment: Payment | null }>(`/transfers/${id}/confirm`, { body, auth: true }),
   cancelTransfer: (id: string) => api<Transfer>(`/transfers/${id}/cancel`, { method: 'POST', auth: true }),
-  wallet: () => api<{ balance: number; currency: string; entries: WalletEntry[] }>('/wallet', { auth: true }),
+  wallet: () =>
+    api<{ balance: number; currency: string; entries: WalletEntry[]; pending?: PendingTopup[] }>('/wallet', { auth: true }),
   topup: (body: { amount: number; method: 'CARD' | 'MOBILE_MONEY'; phone?: string; operator?: string }) =>
     api<Payment>('/wallet/topup', { body, auth: true }),
   payment: (id: string) => api<Payment>(`/payments/${id}`, { auth: true }),

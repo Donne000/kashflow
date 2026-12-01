@@ -65,11 +65,28 @@ export default function WalletTopup() {
         operator: method === 'MOBILE_MONEY' ? operator : undefined,
       });
       if (p.checkoutUrl) await WebBrowser.openBrowserAsync(p.checkoutUrl).catch(() => undefined);
-      else if (method === 'MOBILE_MONEY') setInfo('Validez le paiement sur votre téléphone (code secret Mobile Money).');
-      const after = await MoneyApi.payment(p.id);
-      if (after.status === 'SUCCEEDED') router.back();
-      else if (after.status === 'FAILED') setError(after.failureReason ?? 'Paiement refusé');
-      else setInfo('Paiement en attente de validation. Votre solde sera mis à jour dès confirmation, vous recevrez une notification.');
+      // On suit le paiement jusqu'à 3 minutes : dès qu'il est confirmé, le solde est à jour.
+      for (let i = 0; i < 36; i++) {
+        const after = await MoneyApi.payment(p.id).catch(() => null);
+        if (after?.status === 'SUCCEEDED') {
+          setInfo(null);
+          router.replace('/(tabs)/wallet');
+          return;
+        }
+        if (after?.status === 'FAILED') {
+          setError(after.failureReason ?? 'Paiement refusé');
+          return;
+        }
+        if (i === 0) {
+          setInfo(
+            method === 'MOBILE_MONEY'
+              ? 'Validez le paiement sur votre téléphone (code secret Mobile Money). Votre solde se met à jour automatiquement.'
+              : 'Paiement en cours de confirmation. Votre solde se met à jour automatiquement.',
+          );
+        }
+        await new Promise((r) => setTimeout(r, 5_000));
+      }
+      setInfo('Paiement en attente de confirmation. Votre solde sera mis à jour dès réception, vous recevrez une notification.');
     } catch (e: any) {
       setError(e.message);
     } finally {

@@ -50,8 +50,8 @@ export function localMsisdn(phone: string, country: string): string {
 
 export function mapSaspayStatus(s: unknown): WebhookEvent['status'] {
   const v = String(s ?? '').toUpperCase();
-  if (['SUCCESS', 'PAID', 'COMPLETED', 'SUCCEEDED'].includes(v)) return 'SUCCEEDED';
-  if (['FAILED', 'CANCELLED', 'CANCELED', 'EXPIRED', 'REJECTED'].includes(v)) return 'FAILED';
+  if (['SUCCESS', 'SUCCESSFUL', 'PAID', 'COMPLETED', 'COMPLETE', 'SUCCEEDED', 'APPROVED', 'CONFIRMED', 'VALIDATED'].includes(v)) return 'SUCCEEDED';
+  if (['FAILED', 'FAILURE', 'CANCELLED', 'CANCELED', 'EXPIRED', 'REJECTED', 'DECLINED', 'ERROR'].includes(v)) return 'FAILED';
   return 'PENDING';
 }
 
@@ -168,16 +168,27 @@ export class SaspayProvider implements PaymentProvider {
   }
 
   async fetchStatus(q: StatusQuery) {
+    // Le statut peut être à la racine ou dans un sous-objet selon l'endpoint : on cherche partout.
+    const pick = (d: any, ...keys: string[]) => {
+      for (const k of keys) {
+        const v = d?.[k] ?? d?.transaction?.[k] ?? d?.payment?.[k] ?? d?.payout?.[k];
+        if (v != null && v !== '') return String(v);
+      }
+      return '';
+    };
     if (q.kind === 'PAYOUT') {
       const d = await this.request('GET', `/payouts/${q.providerRef}/verify/`);
-      return { status: mapSaspayStatus(d.status) };
+      const raw = pick(d, 'status', 'payout_status', 'state');
+      return { status: mapSaspayStatus(raw), rawStatus: raw };
     }
     if (q.method === 'CARD') {
       const d = await this.request('GET', `/checkout-sessions/${q.providerRef}/status/`);
-      return { status: mapSaspayStatus(d.transaction_status ?? d.status), transactionId: d.transaction_id ?? null };
+      const raw = pick(d, 'transaction_status', 'payment_status', 'status', 'state');
+      return { status: mapSaspayStatus(raw), rawStatus: raw, transactionId: d.transaction_id ?? d.transaction?.id ?? null };
     }
     const d = await this.request('GET', `/payments/${q.providerRef}/verify/`);
-    return { status: mapSaspayStatus(d.status) };
+    const raw = pick(d, 'status', 'payment_status', 'transaction_status', 'state');
+    return { status: mapSaspayStatus(raw), rawStatus: raw };
   }
 
   async parseWebhook(rawBody: Buffer, headers: Record<string, string | string[] | undefined>): Promise<WebhookEvent> {

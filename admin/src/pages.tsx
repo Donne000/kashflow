@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { api, type AdminPaymentRequest, type AdminTransfer, type AdminWithdrawal, type AdminUser, type Earnings as EarningsT, type KycDetail, type KycRow, type Stats } from './api';
+import { api, type AdminCollection, type AdminPaymentRequest, type AdminTransfer, type AdminWithdrawal, type AdminUser, type Earnings as EarningsT, type KycDetail, type KycRow, type Stats } from './api';
 import { Badge, DOC, KYC_STATUS, METHOD, Modal, TRANSFER_STATUS, dateTime, eur, money } from './ui';
 
 function useLoad<T>(fn: () => Promise<T>, deps: unknown[]) {
@@ -543,6 +543,8 @@ export function Withdrawals({ onChange }: { onChange: () => void }) {
         ))}
       </div>
       {error ? <div className="error">{error}</div> : null}
+      <Collections />
+
       <div className="panel">
         <h2>Retraits vers Mobile Money</h2>
         {!data ? (
@@ -654,6 +656,88 @@ export function Withdrawals({ onChange }: { onChange: () => void }) {
         </Modal>
       ) : null}
     </>
+  );
+}
+
+const KIND_LABEL = { WALLET_TOPUP: 'Dépôt (recharge)', TRANSFER: 'Paiement d’un envoi', PAYMENT_REQUEST: 'Lien de paiement' } as const;
+
+/** Paiements clients pas encore confirmés : vérifiés chaque minute auprès de SasPay, confirmables à la main. */
+function Collections() {
+  const { data, error, reload } = useLoad(() => api<AdminCollection[]>('/admin/collections'), []);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  const confirm = async (c: AdminCollection) => {
+    if (!window.confirm(`Confirmer que ${money(c.amount, c.currency)} de ${c.name} est bien arrivé sur SasPay ?`)) return;
+    setBusy(c.id);
+    setMsg(null);
+    try {
+      await api(`/admin/collections/${c.id}/confirm`, { method: 'POST' });
+      reload();
+    } catch (e: any) {
+      setMsg(e.message);
+    } finally {
+      setBusy(null);
+    }
+  };
+  return (
+    <div className="panel">
+      <h2>Paiements clients non confirmés (7 derniers jours)</h2>
+      <p className="muted" style={{ marginTop: 0 }}>
+        Le serveur redemande leur état à SasPay chaque minute. Si un paiement apparaît bien comme reçu dans ton tableau de bord SasPay
+        mais reste ici, clique sur « Confirmer » : le client est crédité tout de suite.
+      </p>
+      {error || msg ? <div className="error">{error ?? msg}</div> : null}
+      {!data ? (
+        <div className="muted">Chargement…</div>
+      ) : data.length === 0 ? (
+        <div className="empty">Tout est à jour 🎉</div>
+      ) : (
+        <table>
+          <thead>
+            <tr>
+              <th>Client</th>
+              <th>Type</th>
+              <th>Montant payé</th>
+              <th>Statut chez nous</th>
+              <th>Statut SasPay</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            {data.map((c) => (
+              <tr key={c.id}>
+                <td>
+                  {c.name}
+                  <div className="muted">{c.email}</div>
+                </td>
+                <td>
+                  {KIND_LABEL[c.kind] ?? c.kind}
+                  <div className="muted">
+                    {c.method === 'CARD' ? 'Carte' : 'Mobile Money'} · {dateTime(c.createdAt)}
+                  </div>
+                </td>
+                <td>
+                  <b>{money(c.amount, c.currency)}</b>
+                  {c.credit != null ? <div className="muted">à créditer : {eur(c.credit)}</div> : null}
+                </td>
+                <td>
+                  <span className={`badge ${c.status === 'PENDING' ? 'b-warning' : 'b-error'}`}>{c.status === 'PENDING' ? 'En attente' : 'Refusé'}</span>
+                  {c.failureReason ? <div className="muted">{c.failureReason}</div> : null}
+                </td>
+                <td className="mono">{c.providerStatus || '—'}</td>
+                <td>
+                  {c.status === 'PENDING' || c.kind !== 'TRANSFER' ? (
+                    <button className="btn sm success" disabled={busy === c.id} onClick={() => confirm(c)}>
+                      Confirmer
+                    </button>
+                  ) : null}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </div>
   );
 }
 

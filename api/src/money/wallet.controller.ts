@@ -20,6 +20,12 @@ export class WalletController {
 
   @Get('wallet')
   async wallet(@CurrentUser() u: AuthUser) {
+    // Avant d'afficher le solde, on vérifie auprès du prestataire les dépôts encore en attente.
+    await Promise.race([
+      this.paymentsService.reconcileRecent(u.sub).catch(() => false),
+      new Promise((r) => setTimeout(r, 6_000)),
+    ]);
+    const pending = await this.paymentsService.pendingTopups(u.sub);
     const balanceCents = await this.paymentsService.balanceCents(u.sub);
     const entries = await this.db
       .select()
@@ -31,6 +37,7 @@ export class WalletController {
       balance: balanceCents / 100,
       currency: 'EUR',
       entries: entries.map((e) => ({ ...e, amount: e.amountCents / 100 })),
+      pending: pending.map((p) => ({ id: p.id, amount: (p.creditCents ?? 0) / 100, method: p.method, createdAt: p.createdAt })),
     };
   }
 

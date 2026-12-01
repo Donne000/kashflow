@@ -198,3 +198,18 @@ export type AdminPaymentRequest = {
   paidAt: string | null;
   createdAt: string;
 };
+
+export type AdminCollection = {
+  id: string;
+  kind: 'TRANSFER' | 'WALLET_TOPUP' | 'PAYMENT_REQUEST';
+  method: string;
+  status: 'PENDING' | 'FAILED';
+  failureReason: string | null;
+  amount: number;
+  credit: number | null;
+  currency: string;
+  name: string;
+  email: string;
+  providerStatus: string | null;
+  createdAt: string;
+};

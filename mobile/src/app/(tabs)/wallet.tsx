@@ -4,7 +4,7 @@ import React, { useCallback, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ErrorBanner } from '../../components/ui';
-import { MoneyApi, WalletEntry } from '../../lib/api';
+import { MoneyApi, WalletEntry, PendingTopup } from '../../lib/api';
 import { dayLabel, eur } from '../../lib/format';
 import { colors, fonts, radius, space, type } from '../../theme';
 
@@ -21,6 +21,7 @@ const ENTRY = {
 export default function Wallet() {
   const [balance, setBalance] = useState<number | null>(null);
   const [entries, setEntries] = useState<WalletEntry[]>([]);
+  const [pending, setPending] = useState<PendingTopup[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -30,6 +31,7 @@ export default function Wallet() {
         .then((w) => {
           setBalance(w.balance);
           setEntries(w.entries);
+          setPending(w.pending ?? []);
           setError(null);
         })
         .catch((e) => setError(e.message)),
@@ -76,6 +78,20 @@ export default function Wallet() {
           </View>
         </View>
         <ErrorBanner message={error} />
+        {pending.length ? (
+          <View style={styles.pending}>
+            <Ionicons name="time-outline" size={20} color={colors.warning} />
+            <View style={{ flex: 1 }}>
+              <Text style={[type.label, { color: colors.text }]}>
+                {pending.length === 1 ? 'Dépôt' : `${pending.length} dépôts`} en cours de confirmation :{' '}
+                {eur(pending.reduce((s, p) => s + p.amount, 0))}
+              </Text>
+              <Text style={[type.bodySmall, { color: colors.muted }]}>
+                Votre solde est mis à jour automatiquement dès que le paiement est confirmé (en général quelques minutes).
+              </Text>
+            </View>
+          </View>
+        ) : null}
         <Text style={[type.h3, { color: colors.text }]}>Mouvements</Text>
         {entries.length === 0 ? (
           <Text style={[type.body, { color: colors.muted }]}>Aucun mouvement pour l'instant.</Text>
@@ -105,6 +121,14 @@ export default function Wallet() {
 }
 
 const styles = StyleSheet.create({
+  pending: {
+    flexDirection: 'row',
+    gap: space.md,
+    alignItems: 'center',
+    backgroundColor: colors.warningSoft,
+    borderRadius: radius.lg,
+    padding: space.lg,
+  },
   card: { backgroundColor: colors.primary, borderRadius: radius.xxl, padding: space.xl },
   balance: { fontFamily: fonts.bold, fontSize: 34, color: '#FFFFFF', marginTop: space.xs },
   btn: {

@@ -7,7 +7,7 @@ import { SectionTitle, TransferRow } from '../../components/kit';
 import { Avatar } from '../../components/ui';
 import { Beneficiary, MoneyApi, NotificationsApi, RatesApi, Transfer } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
-import { avatarColor, FLAGS, initials } from '../../lib/format';
+import { avatarColor, eur, FLAGS, initials } from '../../lib/format';
 import { useSend } from '../../lib/send';
 import { colors, fonts, radius, space, type } from '../../theme';
 
@@ -24,6 +24,7 @@ export default function Home() {
   const [benefs, setBenefs] = useState<Beneficiary[]>([]);
   const [refreshing, setRefreshing] = useState(false);
   const [unread, setUnread] = useState(0);
+  const [wallet, setWallet] = useState<{ balance: number; pending: number } | null>(null);
 
   const loadRate = useCallback(async () => {
     try {
@@ -40,6 +41,9 @@ export default function Home() {
       MoneyApi.transfers(undefined, 3).then(setRecent).catch(() => undefined),
       MoneyApi.beneficiaries().then(setBenefs).catch(() => undefined),
       NotificationsApi.list().then((n) => setUnread(n.unread)).catch(() => undefined),
+      MoneyApi.wallet()
+        .then((w) => setWallet({ balance: w.balance, pending: (w.pending ?? []).reduce((s, p) => s + p.amount, 0) }))
+        .catch(() => undefined),
     ]);
   }, []);
 
@@ -98,6 +102,21 @@ export default function Home() {
             <Ionicons name="settings-outline" size={20} color={colors.text} />
           </Pressable>
         </View>
+
+        {/* Solde */}
+        <Pressable style={styles.balanceCard} onPress={() => router.push('/(tabs)/wallet')}>
+          <View style={{ flex: 1 }}>
+            <Text style={[type.bodySmall, { color: colors.muted }]}>Mon solde</Text>
+            <Text style={styles.balance}>{wallet ? eur(wallet.balance) : '—'}</Text>
+            {wallet?.pending ? (
+              <Text style={[type.bodySmall, { color: colors.warning }]}>+ {eur(wallet.pending)} en cours de confirmation</Text>
+            ) : null}
+          </View>
+          <Pressable style={styles.balanceBtn} onPress={() => router.push('/wallet-topup')}>
+            <Ionicons name="add" size={18} color="#FFFFFF" />
+            <Text style={[type.label, { color: '#FFFFFF' }]}>Recharger</Text>
+          </Pressable>
+        </Pressable>
 
         {/* Vérification d'identité */}
         {!kycDone ? (
@@ -197,6 +216,26 @@ export default function Home() {
 }
 
 const styles = StyleSheet.create({
+  balanceCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.md,
+    backgroundColor: colors.surface,
+    borderRadius: radius.xl,
+    padding: space.lg,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  balance: { fontFamily: fonts.bold, fontSize: 28, color: colors.text },
+  balanceBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: colors.primary,
+    paddingHorizontal: space.md,
+    height: 40,
+    borderRadius: radius.md,
+  },
   row: { flexDirection: 'row', alignItems: 'center' },
   iconBtn: {
     width: 40,

@@ -270,6 +270,19 @@ export class AdminController {
 
   // ---------- Transferts ----------
 
+  // ---------- Encaissements en attente (dépôts, ventes) : contrôle et confirmation manuelle ----------
+
+  @Get('collections')
+  collections() {
+    return this.payments.adminCollections();
+  }
+
+  @Post('collections/:id/confirm')
+  @HttpCode(200)
+  confirmCollection(@Param('id') id: string) {
+    return this.payments.adminConfirmCollection(id);
+  }
+
   // ---------- Retraits des vendeurs (versement Mobile Money à faire à la main) ----------
 
   @Get('withdrawals')
