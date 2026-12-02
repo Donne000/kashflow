@@ -153,9 +153,20 @@ test('minimum 5 € et commission minimum 0,50 €', async () => {
   assert.equal((await call('GET', '/quote?amount=4.99&currency=XOF&funding=WALLET')).status, 400);
 });
 
-test('commission dédiée pour les versements vers l’Europe (4 %)', async () => {
+test('commission dédiée pour les versements vers l’Europe (4 %), envois Europe en pause par défaut', async () => {
+  const { execSync } = await import('node:child_process');
+  const psql = (q) => execSync(`psql "${process.env.DATABASE_URL}" -tAc "${q}"`);
+  psql("delete from settings where key='europe_enabled'");
+  await new Promise((r) => setTimeout(r, 31_000)); // cache des réglages
+  assert.equal((await call('GET', '/quote?amount=100&currency=EUR&funding=WALLET')).status, 400, 'Europe en pause');
+  assert.ok(!(await call('GET', '/corridors')).body.some((c) => c.country === 'FR'), 'France masquée');
+  assert.ok((await call('GET', '/corridors')).body.some((c) => c.country === 'BJ'));
+  psql("insert into settings (key, value) values ('europe_enabled','1') on conflict (key) do update set value='1'");
+  await new Promise((r) => setTimeout(r, 31_000));
+  assert.ok((await call('GET', '/corridors')).body.some((c) => c.country === 'FR'));
   const eu = (await call('GET', '/quote?amount=100&currency=EUR&funding=WALLET')).body;
   assert.equal(eu.commission, 4);
   const xof = (await call('GET', '/quote?amount=100&currency=XOF&funding=WALLET')).body;
   assert.equal(xof.commission, 2.5);
+  psql("delete from settings where key='europe_enabled'");
 });

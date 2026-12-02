@@ -107,8 +107,8 @@ export function processingCents(baseCents: number, funding: Funding, payerCountr
 
 // ---------------- Réglages (commission) ----------------
 
-export type FeeSettings = { commissionPct: number; commissionMinCents: number; europePct: number };
-const DEFAULT_SETTINGS: FeeSettings = { commissionPct: 2.5, commissionMinCents: 50, europePct: 4 };
+export type FeeSettings = { commissionPct: number; commissionMinCents: number; europePct: number; europeEnabled: boolean };
+const DEFAULT_SETTINGS: FeeSettings = { commissionPct: 2.5, commissionMinCents: 50, europePct: 4, europeEnabled: false };
 
 /**
  * Devises des pays d'Europe : le versement au bénéficiaire passe par un virement bancaire
@@ -133,6 +133,8 @@ export class SettingsService {
       commissionPct: get('commission_pct', DEFAULT_SETTINGS.commissionPct),
       commissionMinCents: get('commission_min_cents', DEFAULT_SETTINGS.commissionMinCents),
       europePct: get('commission_europe_pct', DEFAULT_SETTINGS.europePct),
+      // Envois vers l'Europe : en pause tant qu'aucun moyen de verser des euros n'est en place.
+      europeEnabled: get('europe_enabled', DEFAULT_SETTINGS.europeEnabled ? 1 : 0) === 1,
     };
     this.cache = { at: Date.now(), v };
     return v;
@@ -143,6 +145,7 @@ export class SettingsService {
       ['commission_pct', v.commissionPct],
       ['commission_min_cents', v.commissionMinCents],
       ['commission_europe_pct', v.europePct],
+      ['europe_enabled', v.europeEnabled ? 1 : 0],
     ] as const) {
       await this.db
         .insert(settings)
@@ -204,7 +207,11 @@ export class QuoteService {
     if (!Number.isInteger(sendCents) || sendCents < MIN_CENTS || sendCents > MAX_CENTS) {
       throw new BadRequestException(`Montant entre ${MIN_CENTS / 100} € et ${MAX_CENTS / 100} €`);
     }
-    const [rate, s] = await Promise.all([this.fx.rate(currency), this.settingsService.fees()]);
+    const s0 = await this.settingsService.fees();
+    if (EUROPE_CURRENCIES.has(currency) && !s0.europeEnabled) {
+      throw new BadRequestException('Les envois vers l’Europe arrivent bientôt. Ils ne sont pas encore disponibles.');
+    }
+    const [rate, s] = await Promise.all([this.fx.rate(currency), Promise.resolve(s0)]);
     const pct = EUROPE_CURRENCIES.has(currency) ? s.europePct : s.commissionPct;
     const commissionCents = Math.max(Math.round((sendCents * pct) / 100), s.commissionMinCents);
     const processing = processingCents(sendCents + commissionCents, funding, payerCountry);
@@ -247,11 +254,15 @@ const FUNDINGS = ['MOBILE_MONEY', 'CARD', 'WALLET'];
 
 @Controller()
 export class RatesController {
-  constructor(private readonly quotes: QuoteService) {}
+  constructor(
+    private readonly quotes: QuoteService,
+    private readonly settingsService: SettingsService,
+  ) {}
 
   @Get('corridors')
-  corridors() {
-    return CORRIDORS;
+  async corridors() {
+    const s = await this.settingsService.fees();
+    return s.europeEnabled ? CORRIDORS : CORRIDORS.filter((c) => !EUROPE_CURRENCIES.has(c.currency));
   }
 
   /** Moyens de paiement proposés à un payeur selon son pays. */

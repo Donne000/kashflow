@@ -767,12 +767,14 @@ export function Earnings() {
   const [pct, setPct] = useState('');
   const [min, setMin] = useState('');
   const [europe, setEurope] = useState('');
+  const [europeOn, setEuropeOn] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     if (g) {
       setEurope(String(g.settings.europePct ?? 4).replace('.', ','));
+      setEuropeOn(!!g.settings.europeEnabled);
       setPct(String(g.settings.commissionPct).replace('.', ','));
       setMin((g.settings.commissionMinCents / 100).toFixed(2).replace('.', ','));
     }
@@ -788,6 +790,7 @@ export function Earnings() {
           commissionPct: Number(pct.replace(',', '.')),
           commissionMinCents: Math.round(Number(min.replace(',', '.')) * 100),
           europePct: Number(europe.replace(',', '.')),
+          europeEnabled: europeOn,
         },
       });
       setMsg('Commission enregistrée. Elle s’applique aux nouveaux envois.');
@@ -860,6 +863,17 @@ export function Earnings() {
           <label htmlFor="pct">Pourcentage prélevé sur chaque envoi vers l'Afrique et le reste du monde (%)</label>
           <input id="pct" className="input" value={pct} onChange={(e) => setPct(e.target.value)} inputMode="decimal" />
         </div>
+        <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', fontSize: 14 }}>
+          <input type="checkbox" checked={europeOn} onChange={(e) => setEuropeOn(e.target.checked)} style={{ marginTop: 3 }} />
+          <span>
+            <b>Envois vers l'Europe activés</b>
+            <br />
+            <span className="muted">
+              Laisse décoché tant que tu n'as pas de moyen de verser des euros (compte en euros ou service Mobile Money → IBAN). Décoché, les
+              pays d'Europe n'apparaissent plus comme destination dans l'appli.
+            </span>
+          </span>
+        </label>
         <div className="field">
           <label htmlFor="europe">Pourcentage pour les envois vers l'Europe (%)</label>
           <input id="europe" className="input" value={europe} onChange={(e) => setEurope(e.target.value)} inputMode="decimal" />

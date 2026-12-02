@@ -161,7 +161,7 @@ export type AdminUser = {
   createdAt: string;
 };
 
-export type FeeSettings = { commissionPct: number; commissionMinCents: number; europePct: number };
+export type FeeSettings = { commissionPct: number; commissionMinCents: number; europePct: number; europeEnabled: boolean };
 type Period = { transfers: number; sales: number; commission: number; transferCommission: number; salesCommission: number; volume: number };
 export type Earnings = {
   today: Period;
