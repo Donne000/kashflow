@@ -86,7 +86,7 @@ services:
     name: kashflow-app
     runtime: static
     rootDir: mobile
-    buildCommand: npm ci && npm run build:web
+    buildCommand: npm ci && node scripts/build-web.mjs
     staticPublishPath: dist-web
     envVars:
       - key: NODE_VERSION
