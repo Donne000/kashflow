@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import React, { useMemo, useState } from 'react';
-import { FlatList, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { FlatList, Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { PhoneField } from '../components/PhoneField';
 import { Button, ErrorBanner, Field, Header, Screen } from '../components/ui';
@@ -181,7 +181,7 @@ export default function Register() {
         </Text>
       </Pressable>
 
-      <Modal visible={picker} animationType="slide" onRequestClose={() => setPicker(false)}>
+      <Modal visible={picker} animationType={Platform.OS === 'web' ? 'none' : 'slide'} onRequestClose={() => setPicker(false)}>
         <SafeAreaView style={[{ flex: 1, backgroundColor: colors.background, padding: space.xl }, webColumn]}>
           <Header title="Pays de résidence" onBack={() => setPicker(false)} />
           <Field

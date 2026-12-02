@@ -56,7 +56,7 @@ export default function Login() {
         value={identifier}
         onChangeText={setIdentifier}
         autoCapitalize="none"
-        keyboardType="email-address"
+        autoCorrect={false}
         autoComplete="username"
         textContentType="username"
         placeholder="vous@mail.fr ou +33 6…"

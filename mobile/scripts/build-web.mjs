@@ -9,6 +9,13 @@ execSync(`npx expo export --platform web --output-dir ${OUT} --clear`, { stdio: 
 const THEME = '#0F3D3E';
 copyFileSync('assets/icon.png', `${OUT}/apple-touch-icon.png`);
 copyFileSync('assets/icon.png', `${OUT}/icon-512.png`);
+// Drapeaux : Windows n'affiche pas les drapeaux emoji (il montre « BJ », « FR »…).
+// Police Twemoji Country Flags (graphismes Twemoji, CC-BY 4.0) branchée sur les seuls caractères de drapeaux.
+copyFileSync('scripts/web/TwemojiCountryFlags.woff2', `${OUT}/flags.woff2`);
+const FLAG_FAMILIES = ['Inter_400Regular', 'Inter_500Medium', 'Inter_600SemiBold', 'Inter_700Bold', 'Inter_800ExtraBold', 'KashflowFlags'];
+const flagFaces = FLAG_FAMILIES.map(
+  (f) => `@font-face{font-family:"${f}";src:url(/flags.woff2) format("woff2");unicode-range:U+1F1E6-1F1FF,U+1F3F4,U+E0062-E007F;font-display:swap}`,
+).join('');
 
 writeFileSync(
   `${OUT}/manifest.webmanifest`,
@@ -41,9 +48,10 @@ const head = `
     <meta name="format-detection" content="telephone=no" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
-    <style>
+    <style>${flagFaces}
       html,body{background:${THEME};-webkit-text-size-adjust:100%;-webkit-tap-highlight-color:transparent;overscroll-behavior:none}
       #root{background:#F5F6F2;width:100%}
+      body,input,textarea{font-family:KashflowFlags,system-ui,-apple-system,sans-serif}
       /* Tablette et ordinateur : l'app reste au format téléphone, centrée. */
       @media (min-width:600px){
         body{background:radial-gradient(circle at 30% 20%,#1d5a5b 0,${THEME} 55%,#0a2a2b 100%)}
