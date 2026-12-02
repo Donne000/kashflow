@@ -8,7 +8,7 @@ import { Button, ErrorBanner, Screen, StepBar } from '../../components/ui';
 import { Corridor, MoneyApi } from '../../lib/api';
 import { currencyLabel, METHOD_LABEL } from '../../lib/format';
 import { useSend } from '../../lib/send';
-import { colors, radius, space, type } from '../../theme';
+import { colors, radius, space, type, fonts } from '../../theme';
 
 /** Pays mis en avant : Afrique (Mobile Money) puis Europe et Amérique du Nord. */
 const POPULAR = ['BJ', 'CI', 'SN', 'TG', 'CM', 'BF', 'FR', 'BE', 'DE', 'IT', 'ES', 'GB', 'CH', 'US', 'CA'];
@@ -83,7 +83,7 @@ export default function ChooseCountry() {
         <SelectCard
           selected
           onPress={() => setPicker(true)}
-          left={<Text style={{ fontSize: 26 }}>{selected.flag}</Text>}
+          left={<Text style={{ fontSize: 26, fontFamily: fonts.regular }}>{selected.flag}</Text>}
           title={selected.name}
           subtitle={subtitle(selected)}
         />
@@ -96,7 +96,7 @@ export default function ChooseCountry() {
             key={c.country}
             selected={selected?.country === c.country}
             onPress={() => choose(c)}
-            left={<Text style={{ fontSize: 26 }}>{c.flag}</Text>}
+            left={<Text style={{ fontSize: 26, fontFamily: fonts.regular }}>{c.flag}</Text>}
             title={c.name}
             subtitle={subtitle(c)}
           />

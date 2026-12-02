@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { FlatList, Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { colors, radius, space, type, webColumn } from '../theme';
+import { colors, radius, space, type, webColumn, fonts } from '../theme';
 import { Field, Header } from './ui';
 
 export type PickerItem = { code: string; name: string; flag: string; dial?: string; region?: string; subtitle?: string };
@@ -74,7 +74,7 @@ export function CountryPicker({
                 }}
                 accessibilityRole="button"
               >
-                <Text style={{ fontSize: 22 }}>{item.flag}</Text>
+                <Text style={{ fontSize: 22, fontFamily: fonts.regular }}>{item.flag}</Text>
                 <View style={{ flex: 1 }}>
                   <Text style={[type.body, { color: colors.text }]}>{item.name}</Text>
                   {item.subtitle ? <Text style={[type.bodySmall, { color: colors.muted }]}>{item.subtitle}</Text> : null}
