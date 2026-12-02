@@ -1,3 +1,4 @@
+import { Platform, ViewStyle } from 'react-native';
 /** Design system KASHFLOW — repris de la page « 04 — Design System » de la maquette Figma. */
 
 export const colors = {
@@ -45,3 +46,8 @@ export const type = {
 
 export const space = { xs: 4, sm: 8, md: 12, lg: 16, xl: 20, xxl: 24, xxxl: 32 } as const;
 export const radius = { sm: 8, md: 12, lg: 14, xl: 16, xxl: 20, pill: 999 } as const;
+
+/** Version web (iPhone, iPad, ordinateur) : contenu centré dans une colonne de largeur mobile. */
+export const WEB_MAX_WIDTH = 480;
+export const webColumn: ViewStyle =
+  Platform.OS === 'web' ? { width: '100%', maxWidth: WEB_MAX_WIDTH, alignSelf: 'center' } : {};

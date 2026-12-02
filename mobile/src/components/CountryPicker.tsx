@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { FlatList, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { colors, radius, space, type } from '../theme';
+import { colors, radius, space, type, webColumn } from '../theme';
 import { Field, Header } from './ui';
 
 export type PickerItem = { code: string; name: string; flag: string; dial?: string; region?: string; subtitle?: string };
@@ -45,7 +45,7 @@ export function CountryPicker({
 
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={close}>
-      <SafeAreaView style={{ flex: 1, backgroundColor: colors.background, padding: space.xl }}>
+      <SafeAreaView style={[{ flex: 1, backgroundColor: colors.background, padding: space.xl }, webColumn]}>
         <Header title={title} onBack={close} />
         <Field
           label="Rechercher"

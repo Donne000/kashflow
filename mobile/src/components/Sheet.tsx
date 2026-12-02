@@ -1,7 +1,7 @@
 import React from 'react';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { colors, radius, space, type } from '../theme';
+import { colors, radius, space, type, webColumn } from '../theme';
 
 /** Feuille qui monte du bas de l'écran (confirmation, filtres…). */
 export function Sheet({
@@ -19,7 +19,7 @@ export function Sheet({
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent>
       <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel="Fermer" />
-      <View style={[styles.sheet, { paddingBottom: space.xl + insets.bottom }]}>
+      <View style={[styles.sheet, webColumn, { paddingBottom: space.xl + insets.bottom }]}>
         <View style={styles.grip} />
         {title ? <Text style={[type.h3, { color: colors.text, marginBottom: space.md }]}>{title}</Text> : null}
         {children}

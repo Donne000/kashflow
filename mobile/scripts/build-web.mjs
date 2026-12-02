@@ -41,7 +41,19 @@ const head = `
     <meta name="format-detection" content="telephone=no" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
-    <style>html,body{background:${THEME}}#root{background:#F5F6F2}</style>
+    <style>
+      html,body{background:${THEME};-webkit-text-size-adjust:100%;-webkit-tap-highlight-color:transparent;overscroll-behavior:none}
+      #root{background:#F5F6F2;width:100%}
+      /* Tablette et ordinateur : l'app reste au format téléphone, centrée. */
+      @media (min-width:600px){
+        body{background:radial-gradient(circle at 30% 20%,#1d5a5b 0,${THEME} 55%,#0a2a2b 100%)}
+        #root{max-width:480px;margin:0 auto;box-shadow:0 0 0 1px rgba(255,255,255,.08),0 30px 90px rgba(0,0,0,.45)}
+      }
+      @media (min-width:900px) and (min-height:720px){
+        body{display:flex;align-items:center;justify-content:center}
+        #root{flex:0 0 auto;height:min(calc(100vh - 48px),932px);border-radius:32px;overflow:hidden}
+      }
+    </style>
   `;
 
 let html = readFileSync(`${OUT}/index.html`, 'utf8');

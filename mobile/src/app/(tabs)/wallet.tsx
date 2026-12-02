@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router, useFocusEffect } from 'expo-router';
 import React, { useCallback, useState } from 'react';
-import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ErrorBanner } from '../../components/ui';
 import { MoneyApi, WalletEntry, PendingTopup } from '../../lib/api';
@@ -19,6 +19,7 @@ const ENTRY = {
 
 /** 42 — Wallet */
 export default function Wallet() {
+  const narrow = Math.min(useWindowDimensions().width, 480) < 375;
   const [balance, setBalance] = useState<number | null>(null);
   const [entries, setEntries] = useState<WalletEntry[]>([]);
   const [pending, setPending] = useState<PendingTopup[]>([]);
@@ -62,16 +63,16 @@ export default function Wallet() {
         <View style={styles.card}>
           <Text style={[type.bodySmall, { color: colors.onPrimaryMuted }]}>Solde disponible</Text>
           <Text style={styles.balance}>{balance == null ? '—' : eur(balance)}</Text>
-          <View style={{ flexDirection: 'row', gap: space.md, marginTop: space.md }}>
-            <Pressable style={[styles.btn, { backgroundColor: colors.accent }]} onPress={() => router.push('/wallet-topup')}>
+          <View style={{ flexDirection: 'row', gap: narrow ? space.sm : space.md, marginTop: space.md }}>
+            <Pressable style={[styles.btn, narrow && styles.btnNarrow, { backgroundColor: colors.accent }]} onPress={() => router.push('/wallet-topup')}>
               <Ionicons name="add" size={18} color={colors.text} />
               <Text style={[type.label, { color: colors.text }]}>Recharger</Text>
             </Pressable>
-            <Pressable style={[styles.btn, { backgroundColor: colors.primary2 }]} onPress={() => router.push('/receive')}>
+            <Pressable style={[styles.btn, narrow && styles.btnNarrow, { backgroundColor: colors.primary2 }]} onPress={() => router.push('/receive')}>
               <Ionicons name="qr-code-outline" size={18} color="#FFFFFF" />
               <Text style={[type.label, { color: '#FFFFFF' }]}>Recevoir</Text>
             </Pressable>
-            <Pressable style={[styles.btn, { backgroundColor: colors.primary2 }]} onPress={() => router.push('/withdraw')}>
+            <Pressable style={[styles.btn, narrow && styles.btnNarrow, { backgroundColor: colors.primary2 }]} onPress={() => router.push('/withdraw')}>
               <Ionicons name="phone-portrait-outline" size={18} color="#FFFFFF" />
               <Text style={[type.label, { color: '#FFFFFF' }]}>Retirer</Text>
             </Pressable>
@@ -131,6 +132,7 @@ const styles = StyleSheet.create({
   },
   card: { backgroundColor: colors.primary, borderRadius: radius.xxl, padding: space.xl },
   balance: { fontFamily: fonts.bold, fontSize: 34, color: '#FFFFFF', marginTop: space.xs },
+  btnNarrow: { flexDirection: 'column', gap: 2, paddingHorizontal: 4 },
   btn: {
     flex: 1,
     flexDirection: 'row',

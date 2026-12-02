@@ -7,7 +7,7 @@ import { PhoneField } from '../components/PhoneField';
 import { Button, ErrorBanner, Field, Header, Screen } from '../components/ui';
 import { AuthApi } from '../lib/api';
 import { RESIDENCE_COUNTRIES, ResidenceCountry, toE164 } from '../lib/countries';
-import { colors, radius, space, type } from '../theme';
+import { colors, radius, space, type, webColumn } from '../theme';
 
 function passwordStrength(p: string): 0 | 1 | 2 | 3 {
   let s = 0;
@@ -182,7 +182,7 @@ export default function Register() {
       </Pressable>
 
       <Modal visible={picker} animationType="slide" onRequestClose={() => setPicker(false)}>
-        <SafeAreaView style={{ flex: 1, backgroundColor: colors.background, padding: space.xl }}>
+        <SafeAreaView style={[{ flex: 1, backgroundColor: colors.background, padding: space.xl }, webColumn]}>
           <Header title="Pays de résidence" onBack={() => setPicker(false)} />
           <Field
             label="Rechercher"
