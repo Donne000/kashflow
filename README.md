@@ -1,7 +1,7 @@
 # KASHFLOW
 
 Application de transfert d'argent Europe → Afrique, réalisée à partir des maquettes Figma « KASHFLOW — Maquettes mobile ».
-Projet Blessmax Digital.
+Projet KASHFLOW.
 
 ```
 kashflow/
