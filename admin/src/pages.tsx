@@ -421,8 +421,9 @@ export function Transfers({ onChange }: { onChange: () => void }) {
                   <b>Virement vers l'Europe depuis ton Mobile Money :</b>
                   <ol style={{ paddingLeft: 20, margin: '6px 0 0', lineHeight: 1.7 }}>
                     <li>
-                      Ouvre <a href="https://akwabacash.com/" target="_blank" rel="noreferrer">AkwabaCash</a> ou{' '}
-                      <a href="https://www.wura-pay.com/" target="_blank" rel="noreferrer">Wura</a> (paiement par MTN MoMo, Moov ou Celtiis).
+                      Ouvre <a href="https://www.movipay.io/" target="_blank" rel="noreferrer">moviPay</a> (conseillé : virement SEPA en quelques
+                      minutes, remboursement automatique si échec). Sinon <a href="https://akwabacash.com/" target="_blank" rel="noreferrer">AkwabaCash</a>{' '}
+                      ou <a href="https://www.wura-pay.com/" target="_blank" rel="noreferrer">Wura</a>. Paiement par MTN MoMo, Moov, Orange Money ou Wave.
                     </li>
                     <li>
                       Bénéficiaire : <b>{open.beneficiarySnapshot.firstName} {open.beneficiarySnapshot.lastName}</b> · IBAN{' '}
@@ -431,7 +432,10 @@ export function Transfers({ onChange }: { onChange: () => void }) {
                     <li>
                       Montant à faire recevoir : <b>{money(open.receiveAmount, 'EUR')}</b> (le service te dira combien de F CFA payer).
                     </li>
-                    <li>Une fois le virement confirmé par le service, clique sur « Marquer comme livré ».</li>
+                    <li>
+                      Vérifie dans le devis que les frais du service restent sous la commission KASHFLOW de ce transfert ({eur(open.commission ?? 0)}).
+                    </li>
+                    <li>Une fois le virement confirmé par le service (garde la référence SEPA), clique sur « Marquer comme livré ».</li>
                   </ol>
                 </div>
               ) : null}
