@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import * as WebBrowser from 'expo-web-browser';
+import { prepareBrowser } from '../../lib/browser';
 import React, { useState } from 'react';
 import { ActivityIndicator, Text, View } from 'react-native';
 import { PinDots, PinPad } from '../../components/PinPad';
@@ -21,6 +21,8 @@ export default function Confirm() {
   const submit = (code: string) => {
     setBusy(true);
     setError(null);
+    // Onglet préparé au toucher (version web iPhone) ; refermé s'il n'y a rien à payer.
+    const browser = send.funding === 'WALLET' ? null : prepareBrowser();
     MoneyApi.confirmTransfer(t.id, {
       pin: code,
       fundingMethod: send.funding,
@@ -31,11 +33,12 @@ export default function Confirm() {
         send.set({ transfer });
         if (payment?.checkoutUrl) {
           // Page de paiement du prestataire (carte ou validation Mobile Money)
-          await WebBrowser.openBrowserAsync(payment.checkoutUrl).catch(() => undefined);
-        }
+          await (browser ?? prepareBrowser()).open(payment.checkoutUrl);
+        } else browser?.cancel();
         router.replace({ pathname: '/transfer/[id]', params: { id: transfer.id, fresh: '1' } });
       })
       .catch((e) => {
+        browser?.cancel();
         setError(e.message);
         setPin('');
         setBusy(false);

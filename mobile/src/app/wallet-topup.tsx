@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import * as WebBrowser from 'expo-web-browser';
+import { prepareBrowser } from '../lib/browser';
 import React, { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { KeyValue, Panel, SelectCard } from '../components/kit';
@@ -57,6 +57,7 @@ export default function WalletTopup() {
     setError(null);
     setInfo(null);
     setLoading(true);
+    const browser = prepareBrowser();
     try {
       const p = await MoneyApi.topup({
         amount: value,
@@ -64,7 +65,8 @@ export default function WalletTopup() {
         phone: method === 'MOBILE_MONEY' ? fullPhone : undefined,
         operator: method === 'MOBILE_MONEY' ? operator : undefined,
       });
-      if (p.checkoutUrl) await WebBrowser.openBrowserAsync(p.checkoutUrl).catch(() => undefined);
+      if (p.checkoutUrl) await browser.open(p.checkoutUrl);
+      else browser.cancel();
       // On suit le paiement jusqu'à 3 minutes : dès qu'il est confirmé, le solde est à jour.
       for (let i = 0; i < 36; i++) {
         const after = await MoneyApi.payment(p.id).catch(() => null);

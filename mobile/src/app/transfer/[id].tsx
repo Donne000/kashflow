@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
-import * as WebBrowser from 'expo-web-browser';
+import { prepareBrowser } from '../../lib/browser';
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Share, StyleSheet, Text, View } from 'react-native';
 import { Badge, KeyValue, Panel } from '../../components/kit';
@@ -80,7 +80,7 @@ export default function TransferDetail() {
 
   const pay = async () => {
     if (t.lastPayment?.checkoutUrl && t.lastPayment.status === 'PENDING') {
-      await WebBrowser.openBrowserAsync(t.lastPayment.checkoutUrl).catch(() => undefined);
+      await prepareBrowser().open(t.lastPayment.checkoutUrl);
       load();
     } else {
       // Nouveau paiement pour ce même transfert (PIN redemandé).
@@ -93,10 +93,12 @@ export default function TransferDetail() {
 
   const openReceipt = async () => {
     setOpening(true);
+    const browser = prepareBrowser();
     try {
       const { url } = await MoneyApi.receiptLink(t.id);
-      await WebBrowser.openBrowserAsync(url);
+      await browser.open(url);
     } catch (e: any) {
+      browser.cancel();
       setError(e.message);
     } finally {
       setOpening(false);

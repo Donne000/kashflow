@@ -48,15 +48,16 @@ async function bootstrap() {
   app.setGlobalPrefix('v1');
   app.useBodyParser('json', { limit: '16mb' });
 
-  // CORS : seulement le tableau de bord admin (et le développement local). L'app mobile n'est pas concernée.
-  const allowed = (process.env.CORS_ORIGINS ?? 'https://kashflow-admin.onrender.com')
+  // CORS : le tableau de bord admin, la version web pour iPhone (kashflow-app) et le développement local.
+  // L'app Android n'est pas concernée (pas de navigateur).
+  const allowed = (process.env.CORS_ORIGINS ?? 'https://kashflow-admin.onrender.com,https://kashflow-app.onrender.com')
     .split(',')
     .map((o) => o.trim())
     .filter(Boolean);
   const dev = process.env.NODE_ENV !== 'production';
   app.enableCors({
     origin: (origin, cb) => {
-      if (!origin || allowed.includes(origin) || (dev && /^http:\/\/localhost(:\d+)?$/.test(origin))) cb(null, true);
+      if (!origin || allowed.includes(origin) || /^https:\/\/kashflow-app(-[a-z0-9]{2,8})?\.onrender\.com$/.test(origin) || (dev && /^http:\/\/localhost(:\d+)?$/.test(origin))) cb(null, true);
       else cb(null, false);
     },
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],

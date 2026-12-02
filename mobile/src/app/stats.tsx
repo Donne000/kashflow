@@ -1,4 +1,4 @@
-import * as WebBrowser from 'expo-web-browser';
+import { prepareBrowser } from '../lib/browser';
 import { useFocusEffect } from 'expo-router';
 import React, { useCallback, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
@@ -33,10 +33,12 @@ export default function StatsScreen() {
 
   const exportPdf = async () => {
     setExporting(true);
+    const browser = prepareBrowser();
     try {
       const { url } = await ExtraApi.statementLink(PERIODS.find((p) => p.id === period)!.days);
-      await WebBrowser.openBrowserAsync(url);
+      await browser.open(url);
     } catch (e: any) {
+      browser.cancel();
       setError(e.message);
     } finally {
       setExporting(false);

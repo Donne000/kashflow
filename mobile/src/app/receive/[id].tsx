@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Clipboard from 'expo-clipboard';
 import { useFocusEffect, useLocalSearchParams } from 'expo-router';
 import React, { useCallback, useState } from 'react';
-import { Alert, Linking, Pressable, Share, StyleSheet, Text, View } from 'react-native';
+import { Alert, Linking, Platform, Pressable, Share, StyleSheet, Text, View } from 'react-native';
 import QRCode from 'react-native-qrcode-svg';
 import { Badge, KeyValue, Panel } from '../../components/kit';
 import { Button, ErrorBanner, Header, Screen } from '../../components/ui';
@@ -10,6 +10,7 @@ import { MerchantApi, PaymentRequest } from '../../lib/api';
 import { dayLabel, eur } from '../../lib/format';
 import { colors, radius, space, type } from '../../theme';
 import { REQUEST_STATUS } from '../../lib/merchant';
+import { confirmWeb } from '../../lib/browser';
 
 /** Détail d'un lien de paiement : QR code, partage, suivi. */
 export default function PaymentRequestDetail() {
@@ -66,16 +67,19 @@ export default function PaymentRequestDetail() {
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
+  const doCancel = () =>
+    MerchantApi.cancel(r.id)
+      .then(setR)
+      .catch((e) => setError(e.message));
   const cancel = () =>
-    Alert.alert('Annuler ce lien ?', 'Votre client ne pourra plus payer avec.', [
+    Platform.OS === 'web'
+      ? confirmWeb('Annuler ce lien ? Votre client ne pourra plus payer avec.') && doCancel()
+      : Alert.alert('Annuler ce lien ?', 'Votre client ne pourra plus payer avec.', [
       { text: 'Non', style: 'cancel' },
       {
         text: 'Annuler le lien',
         style: 'destructive',
-        onPress: () =>
-          MerchantApi.cancel(r.id)
-            .then(setR)
-            .catch((e) => setError(e.message)),
+        onPress: doCancel,
       },
     ]);
 
