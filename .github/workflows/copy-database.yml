@@ -1,0 +1,53 @@
+# Copie complète de la base de données KASHFLOW vers une autre base PostgreSQL
+# (ex. passage de la base Render gratuite, qui expire, à une base gratuite sans expiration).
+#
+# Avant de lancer : ajouter deux secrets dans GitHub → Settings → Secrets and variables → Actions
+#   SOURCE_DATABASE_URL : adresse « External Database URL » de la base Render actuelle
+#   TARGET_DATABASE_URL : adresse de connexion de la nouvelle base (vide)
+# Puis : onglet Actions → « Copier la base de données » → Run workflow, en tapant COPIER.
+# Ensuite seulement, remplacer DATABASE_URL dans Render par la nouvelle adresse.
+name: Copier la base de données
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: 'Tape COPIER pour confirmer (la base cible sera remplacée)'
+        required: true
+
+jobs:
+  copy:
+    if: github.event.inputs.confirm == 'COPIER'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SOURCE: ${{ secrets.SOURCE_DATABASE_URL }}
+      TARGET: ${{ secrets.TARGET_DATABASE_URL }}
+    steps:
+      - name: Vérification des secrets
+        run: |
+          [ -n "$SOURCE" ] || { echo "::error::Secret SOURCE_DATABASE_URL manquant"; exit 1; }
+          [ -n "$TARGET" ] || { echo "::error::Secret TARGET_DATABASE_URL manquant"; exit 1; }
+
+      - name: Outils PostgreSQL 17
+        run: |
+          sudo apt-get install -y -q curl ca-certificates >/dev/null
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSo /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
+          sudo apt-get update -q >/dev/null && sudo apt-get install -y -q postgresql-client-17 >/dev/null
+          echo "/usr/lib/postgresql/17/bin" >> "$GITHUB_PATH"
+
+      - name: Copie
+        run: |
+          pg_dump --no-owner --no-privileges --format=custom "$SOURCE" -f kashflow.dump
+          pg_restore --no-owner --no-privileges --clean --if-exists --dbname "$TARGET" kashflow.dump || true
+          echo "Utilisateurs dans la source : $(psql "$SOURCE" -tAc 'select count(*) from users')"
+          echo "Utilisateurs dans la cible  : $(psql "$TARGET" -tAc 'select count(*) from users')"
+          test "$(psql "$SOURCE" -tAc 'select count(*) from users')" = "$(psql "$TARGET" -tAc 'select count(*) from users')"
+          test "$(psql "$SOURCE" -tAc 'select count(*) from wallet_entries')" = "$(psql "$TARGET" -tAc 'select count(*) from wallet_entries')"
+          echo "Copie vérifiée ✅"
+
+      - name: Nettoyage
+        if: always()
+        run: rm -f kashflow.dump
