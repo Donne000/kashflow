@@ -416,6 +416,25 @@ export function Transfers({ onChange }: { onChange: () => void }) {
                 Effectuez le versement de <b>{money(open.receiveAmount, open.receiveCurrency)}</b> sur <span className="mono">{payoutTarget(open)}</span>, puis
                 confirmez ici. En cas d'impossibilité, l'expéditeur est remboursé automatiquement sur son wallet.
               </div>
+              {open.beneficiarySnapshot.method === 'BANK' && open.receiveCurrency === 'EUR' ? (
+                <div style={{ background: '#EEF6F6', borderRadius: 12, padding: 12, fontSize: 14 }}>
+                  <b>Virement vers l'Europe depuis ton Mobile Money :</b>
+                  <ol style={{ paddingLeft: 20, margin: '6px 0 0', lineHeight: 1.7 }}>
+                    <li>
+                      Ouvre <a href="https://akwabacash.com/" target="_blank" rel="noreferrer">AkwabaCash</a> ou{' '}
+                      <a href="https://www.wura-pay.com/" target="_blank" rel="noreferrer">Wura</a> (paiement par MTN MoMo, Moov ou Celtiis).
+                    </li>
+                    <li>
+                      Bénéficiaire : <b>{open.beneficiarySnapshot.firstName} {open.beneficiarySnapshot.lastName}</b> · IBAN{' '}
+                      <span className="mono">{open.beneficiarySnapshot.accountNumber}</span>
+                    </li>
+                    <li>
+                      Montant à faire recevoir : <b>{money(open.receiveAmount, 'EUR')}</b> (le service te dira combien de F CFA payer).
+                    </li>
+                    <li>Une fois le virement confirmé par le service, clique sur « Marquer comme livré ».</li>
+                  </ol>
+                </div>
+              ) : null}
               <div className="field">
                 <label htmlFor="why">Motif en cas d'échec</label>
                 <input id="why" className="input" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Ex. : numéro injoignable" />
@@ -747,11 +766,13 @@ export function Earnings() {
   const { data: g, error, reload } = useLoad(() => api<EarningsT>('/admin/earnings'), []);
   const [pct, setPct] = useState('');
   const [min, setMin] = useState('');
+  const [europe, setEurope] = useState('');
   const [msg, setMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     if (g) {
+      setEurope(String(g.settings.europePct ?? 4).replace('.', ','));
       setPct(String(g.settings.commissionPct).replace('.', ','));
       setMin((g.settings.commissionMinCents / 100).toFixed(2).replace('.', ','));
     }
@@ -763,7 +784,11 @@ export function Earnings() {
     try {
       await api('/admin/settings', {
         method: 'PUT',
-        body: { commissionPct: Number(pct.replace(',', '.')), commissionMinCents: Math.round(Number(min.replace(',', '.')) * 100) },
+        body: {
+          commissionPct: Number(pct.replace(',', '.')),
+          commissionMinCents: Math.round(Number(min.replace(',', '.')) * 100),
+          europePct: Number(europe.replace(',', '.')),
+        },
       });
       setMsg('Commission enregistrée. Elle s’applique aux nouveaux envois.');
       reload();
@@ -832,8 +857,16 @@ export function Earnings() {
       <div className="panel" style={{ display: 'flex', flexDirection: 'column', gap: 14, maxWidth: 560 }}>
         <h2>Ma commission</h2>
         <div className="field">
-          <label htmlFor="pct">Pourcentage prélevé sur chaque envoi (%)</label>
+          <label htmlFor="pct">Pourcentage prélevé sur chaque envoi vers l'Afrique et le reste du monde (%)</label>
           <input id="pct" className="input" value={pct} onChange={(e) => setPct(e.target.value)} inputMode="decimal" />
+        </div>
+        <div className="field">
+          <label htmlFor="europe">Pourcentage pour les envois vers l'Europe (%)</label>
+          <input id="europe" className="input" value={europe} onChange={(e) => setEurope(e.target.value)} inputMode="decimal" />
+          <div className="muted" style={{ fontSize: 12 }}>
+            Plus élevé car le versement passe par un virement vers l'IBAN du bénéficiaire (service Mobile Money → IBAN : environ 2,4 % de
+            frais et de change). À 4 %, il te reste environ 1,6 %.
+          </div>
         </div>
         <div className="field">
           <label htmlFor="min">Minimum par envoi (€)</label>

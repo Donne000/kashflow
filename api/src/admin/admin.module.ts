@@ -76,12 +76,14 @@ export class AdminController {
   }
 
   @Put('settings')
-  async putSettings(@Body() body: { commissionPct?: number; commissionMinCents?: number }) {
+  async putSettings(@Body() body: { commissionPct?: number; commissionMinCents?: number; europePct?: number }) {
     const pct = Number(body?.commissionPct);
     const min = Number(body?.commissionMinCents);
+    const europe = body?.europePct == null ? (await this.settingsService.fees()).europePct : Number(body.europePct);
     if (!Number.isFinite(pct) || pct < 0 || pct > 15) throw new BadRequestException('Commission entre 0 et 15 %');
+    if (!Number.isFinite(europe) || europe < 0 || europe > 15) throw new BadRequestException('Commission Europe entre 0 et 15 %');
     if (!Number.isInteger(min) || min < 0 || min > 2000) throw new BadRequestException('Minimum entre 0 et 20 €');
-    return this.settingsService.setFees({ commissionPct: pct, commissionMinCents: min });
+    return this.settingsService.setFees({ commissionPct: pct, commissionMinCents: min, europePct: europe });
   }
 
   /** Ce que KASHFLOW a gagné (commissions des transferts payés), par période. */

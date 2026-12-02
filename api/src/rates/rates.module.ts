@@ -107,8 +107,14 @@ export function processingCents(baseCents: number, funding: Funding, payerCountr
 
 // ---------------- Réglages (commission) ----------------
 
-export type FeeSettings = { commissionPct: number; commissionMinCents: number };
-const DEFAULT_SETTINGS: FeeSettings = { commissionPct: 2.5, commissionMinCents: 50 };
+export type FeeSettings = { commissionPct: number; commissionMinCents: number; europePct: number };
+const DEFAULT_SETTINGS: FeeSettings = { commissionPct: 2.5, commissionMinCents: 50, europePct: 4 };
+
+/**
+ * Devises des pays d'Europe : le versement au bénéficiaire passe par un virement bancaire
+ * (service tiers Mobile Money → IBAN), plus coûteux. Une commission dédiée s'applique.
+ */
+export const EUROPE_CURRENCIES = new Set(['EUR', 'GBP', 'CHF', 'SEK', 'NOK', 'DKK', 'PLN', 'CZK', 'HUF', 'RON', 'BGN', 'ISK']);
 
 @Injectable()
 export class SettingsService {
@@ -126,6 +132,7 @@ export class SettingsService {
     const v = {
       commissionPct: get('commission_pct', DEFAULT_SETTINGS.commissionPct),
       commissionMinCents: get('commission_min_cents', DEFAULT_SETTINGS.commissionMinCents),
+      europePct: get('commission_europe_pct', DEFAULT_SETTINGS.europePct),
     };
     this.cache = { at: Date.now(), v };
     return v;
@@ -135,6 +142,7 @@ export class SettingsService {
     for (const [key, value] of [
       ['commission_pct', v.commissionPct],
       ['commission_min_cents', v.commissionMinCents],
+      ['commission_europe_pct', v.europePct],
     ] as const) {
       await this.db
         .insert(settings)
@@ -197,7 +205,8 @@ export class QuoteService {
       throw new BadRequestException(`Montant entre ${MIN_CENTS / 100} € et ${MAX_CENTS / 100} €`);
     }
     const [rate, s] = await Promise.all([this.fx.rate(currency), this.settingsService.fees()]);
-    const commissionCents = Math.max(Math.round((sendCents * s.commissionPct) / 100), s.commissionMinCents);
+    const pct = EUROPE_CURRENCIES.has(currency) ? s.europePct : s.commissionPct;
+    const commissionCents = Math.max(Math.round((sendCents * pct) / 100), s.commissionMinCents);
     const processing = processingCents(sendCents + commissionCents, funding, payerCountry);
     const feeCents = commissionCents + processing;
     const raw = (sendCents / 100) * rate;

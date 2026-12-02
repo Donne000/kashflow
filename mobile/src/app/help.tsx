@@ -17,7 +17,7 @@ const FAQ: { topic: Topic; q: string; a: string }[] = [
   {
     topic: 'send',
     q: 'Combien de temps prend un transfert ?',
-    a: 'Vers le Mobile Money, en général le jour même. Vers un compte bancaire, 1 à 2 jours ouvrés. Vous suivez chaque étape dans « Transactions ».',
+    a: 'Vers le Mobile Money, en général le jour même. Vers un compte bancaire (par exemple en Europe), 1 à 2 jours ouvrés. Vous suivez chaque étape dans « Transactions ».',
   },
   {
     topic: 'send',
@@ -32,7 +32,7 @@ const FAQ: { topic: Topic; q: string; a: string }[] = [
   {
     topic: 'pay',
     q: 'Quels sont les frais ?',
-    a: 'Les frais KASHFLOW sont de 2,5 % du montant (minimum 0,50 €), plus les frais du moyen de paiement choisi (Mobile Money ou carte). Le total exact est affiché avant de payer. Payer avec votre solde n’ajoute aucun frais de paiement.',
+    a: 'Les frais KASHFLOW sont de 2,5 % du montant (4 % vers l’Europe), avec un minimum de 0,50 €, plus les frais du moyen de paiement choisi (Mobile Money ou carte). Le total exact est affiché avant de payer. Payer avec votre solde n’ajoute aucun frais de paiement.',
   },
   {
     topic: 'pay',

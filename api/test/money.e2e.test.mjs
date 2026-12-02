@@ -152,3 +152,10 @@ test('minimum 5 € et commission minimum 0,50 €', async () => {
   assert.equal(q.totalDebited, 5.5);
   assert.equal((await call('GET', '/quote?amount=4.99&currency=XOF&funding=WALLET')).status, 400);
 });
+
+test('commission dédiée pour les versements vers l’Europe (4 %)', async () => {
+  const eu = (await call('GET', '/quote?amount=100&currency=EUR&funding=WALLET')).body;
+  assert.equal(eu.commission, 4);
+  const xof = (await call('GET', '/quote?amount=100&currency=XOF&funding=WALLET')).body;
+  assert.equal(xof.commission, 2.5);
+});
